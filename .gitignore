@@ -1,0 +1,25 @@
+# Author Claude/bentzn
+# Generated 2026-12-10T09:37:37Z
+# Maven, Java 21, Eclipse and VS Code
+
+target/
+*.class
+*.log
+# The server commits a gate's second-opinion request, maven.log among it.
+!second_opinions/**/*.log
+
+# Eclipse
+.project
+.classpath
+.settings/
+.factorypath
+bin/
+
+# IntelliJ and VS Code
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

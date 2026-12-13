@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 bentzn
+  SPDX-License-Identifier: Apache-2.0
+  Author Claude/bentzn
+  Generated 2026-12-13T17:20:17Z
+
+  What SpotBugs is told to leave alone in raposza-labnet, and why.
+  Everything else it finds fails the build.
+
+  DMI_CONSTANT_DB_PASSWORD in LocalNetProbe and LocalNetRunner: the
+  embedded cluster runs trust authentication, and postgres/postgres is a
+  published test credential, not a secret - SECURITY.md says so, as
+  raposza-runtime's filter does for SandboxPostgres. Insecure by design at
+  runtime is SETTLED (raposza/SUITE.md B1).
+
+  EI_EXPOSE_REP2 in LocalNetProbe's constructor: the stager it is given is
+  the run's own, shared on purpose, so the probe reads the environment the
+  run staged rather than a copy taken before it.
+
+  USO_UNSAFE_METHOD_SYNCHRONIZATION in LocalNetRunner: close() and every
+  component's creation share the runner's own monitor on purpose -
+  requireOpen says why: either close() sees a component and stops it, or the
+  component is never created. A caller that locks the runner can delay a
+  close, not break that rule.
+-->
+<FindBugsFilter xmlns="https://github.com/spotbugs/filter/3.0.0"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/3.1.0/spotbugs/etc/findbugsfilter.xsd">
+    <Match>
+        <Or>
+            <Class name="com.raposza.labnet.LocalNetProbe"/>
+            <Class name="com.raposza.labnet.LocalNetRunner"/>
+        </Or>
+        <Bug pattern="DMI_CONSTANT_DB_PASSWORD"/>
+    </Match>
+    <Match>
+        <Class name="com.raposza.labnet.LocalNetProbe"/>
+        <Method name="&lt;init&gt;"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <Match>
+        <Class name="com.raposza.labnet.LocalNetRunner"/>
+        <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+    </Match>
+</FindBugsFilter>

@@ -1,0 +1,82 @@
+# Copyright (c) 2026 bentzn
+# SPDX-License-Identifier: Apache-2.0
+# Author Claude/bentzn
+# Generated 2026-12-13T17:30:20Z
+#
+# Deploys com.raposza:raposza-labnet to the Maven Central portal when a
+# Release is PUBLISHED. A draft Release triggers nothing. The workflow that
+# runs is the one in the tagged commit. raposza-runtime's deploy.yml, with
+# the artifact's name changed.
+#
+# The deploy STOPS at the portal: autoPublish is false in pom.xml, so the
+# bundle waits there as VALIDATED and is published by hand. A coordinate on
+# Central can never be replaced, only superseded.
+#
+# The job runs in the environment maven-central, which requires the
+# maintainer's approval before the job starts, so no step sees a secret until
+# he has approved this run. The environment holds:
+#
+#   CENTRAL_USERNAME, CENTRAL_PASSWORD   secrets: the Central portal's user token
+#   MAVEN_GPG_PRIVATE_KEY                secret: the project key, ASCII-armoured
+#   MAVEN_GPG_KEY_FINGERPRINT            variable: that key's fingerprint
+name: deploy
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: maven-central
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      # EVERY ACTION BY COMMIT, NEVER BY TAG - the commits raposza-runtime pins.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      # NO DEPENDENCY CACHE in a job that signs. The key goes into a keyring of
+      # the action's own, removed when the job ends.
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+          server-id: central
+          server-username-env-var: CENTRAL_USERNAME
+          server-password-env-var: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+      # ONE PINNED MAVEN, the release the server's gates build with. The
+      # SHA-512 is Apache's, as raposza-runtime's workflow carries it.
+      - name: Maven 3.9.16, checked against its SHA-512
+        env:
+          MVN_VER: 3.9.16
+          MVN_SHA512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
+        run: |
+          f="$RUNNER_TEMP/apache-maven-$MVN_VER-bin.tar.gz"
+          curl -fsSL -o "$f" "https://archive.apache.org/dist/maven/maven-3/$MVN_VER/binaries/apache-maven-$MVN_VER-bin.tar.gz"
+          echo "$MVN_SHA512  $f" | sha512sum -c -
+          tar -xzf "$f" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-$MVN_VER/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/apache-maven-$MVN_VER/bin/mvn" -v | head -1 | grep -F "Apache Maven $MVN_VER "
+      # The project's own <version> is the only one indented four spaces: the
+      # pom has no parent. Read with sed, so no further plugin runs here.
+      - name: the tag names the pom version
+        run: |
+          v=$(sed -n 's:^    <version>\([^<]*\)</version>$:\1:p' pom.xml | head -n1)
+          test -n "$v" || { echo "no version in pom.xml"; exit 1; }
+          test "v$v" = "$TAG" || { echo "tag $TAG, pom $v"; exit 1; }
+      - name: build and test, the release gate
+        run: bash ./test.sh
+      # THE PROJECT KEY BY FINGERPRINT, never the keyring's default.
+      - name: sign and upload to the Central portal
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          FPR: ${{ vars.MAVEN_GPG_KEY_FINGERPRINT }}
+        run: |
+          test -n "$FPR" || { echo "MAVEN_GPG_KEY_FINGERPRINT is not set"; exit 1; }
+          mvn -B -Prelease clean deploy -Dgpg.keyname="$FPR"
