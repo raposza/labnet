@@ -88,10 +88,15 @@ import java.util.Map;
  *        with the authorization code flow is given as its `authority`; null
  *        leaves the web UIs on the bundle's browser-minted tokens
  * @param strClientId the OAuth client the web UIs identify as
+ * @param flagSpliceApps whether a {@link #STR_TYPE_JWKS} entry also moves the
+ *        splice apps' own verifier to the provider
+ *        ({@link #strConfSpliceOverride}); false leaves them on the bundle's
+ *        HS256 one, so only the participants take the provider's tokens -
+ *        added 2026-12-16T12:40:29Z for a setup's app servers
  */
 public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
         String strFileCert, String strAudience, String strScope, Duration ttlToken,
-        String strIssuer, String strClientId) {
+        String strIssuer, String strClientId, boolean flagSpliceApps) {
 
     /** The bundle's own verifier, kept beside every operator entry. */
     public static final String STR_TYPE_HMAC = "unsafe-jwt-hmac-256";
@@ -162,6 +167,28 @@ public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
 
 
     /**
+     * The record as it was before `flagSpliceApps`: the splice apps follow
+     * the operator's entry.
+     *
+     * @param strType what the operator's entry is, or null
+     * @param strUrlJwks the key set url
+     * @param strSecret the shared secret
+     * @param strFileCert the X.509 certificate
+     * @param strAudience the audience that entry demands, or null
+     * @param strScope the scope that entry demands, or null
+     * @param ttlToken what the mint issues at, or null
+     * @param strIssuer the provider's base url, or null
+     * @param strClientId the OAuth client the web UIs identify as
+     */
+    public LocalNetAuth(String strType, String strUrlJwks, String strSecret,
+            String strFileCert, String strAudience, String strScope, Duration ttlToken,
+            String strIssuer, String strClientId) {
+        this(strType, strUrlJwks, strSecret, strFileCert, strAudience, strScope, ttlToken,
+                strIssuer, strClientId, true);
+    }
+
+
+    /**
      * @return the bundle as it ships - one HS256 verifier and nothing else
      */
     public static LocalNetAuth ofUnsafe() {
@@ -191,6 +218,26 @@ public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
             String strScopeNew, Duration ttlTokenNew) {
         return new LocalNetAuth(STR_TYPE_JWKS, strUrlJwksNew, null, null,
                 strAudienceNew, strScopeNew, ttlTokenNew, null, null);
+    }
+
+
+    /**
+     * FOR THE PARTICIPANTS ONLY: the asymmetric entry beside the bundle's on
+     * every participant, and the splice apps left exactly as the bundle
+     * ships them. The validator APIs and the bundle's pages keep working on
+     * the bundle's own tokens, and a token of the provider is taken by the
+     * Ledger APIs - what a setup's app servers call.
+     *
+     * @param strUrlJwksNew where the provider publishes its public keys
+     * @param strAudienceNew the audience its tokens carry
+     * @param ttlTokenNew the longest a token of it may live, or null
+     * @return the bundle's verifier plus an asymmetric one beside it, on the
+     *         participants alone
+     */
+    public static LocalNetAuth ofJwksParticipants(String strUrlJwksNew,
+            String strAudienceNew, Duration ttlTokenNew) {
+        return new LocalNetAuth(STR_TYPE_JWKS, strUrlJwksNew, null, null,
+                strAudienceNew, null, ttlTokenNew, null, null, false);
     }
 
 
@@ -241,7 +288,8 @@ public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
      */
     public LocalNetAuth withProvider(String strIssuerNew, String strClientIdNew) {
         return new LocalNetAuth(strType, strUrlJwks, strSecret, strFileCert,
-                strAudience, strScope, ttlToken, strIssuerNew, strClientIdNew);
+                strAudience, strScope, ttlToken, strIssuerNew, strClientIdNew,
+                flagSpliceApps);
     }
 
 
@@ -403,7 +451,7 @@ public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
      * @return the lines to append to the splice namespace's app.conf, or ""
      */
     public String strConfSpliceOverride(List<String> lstRole) {
-        if (!isJwks())
+        if (!isJwks() || !flagSpliceApps)
             return "";
 
         StringBuilder sb = new StringBuilder();

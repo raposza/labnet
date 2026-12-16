@@ -627,6 +627,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         startWeb();
 
         probe = new LocalNetProbe(STR_HOST, ports, stager);
+        probe.useInstallation(image.fileJar(), dirBundle);
         probe.runChecks();
         // AND A STOP THAT LANDED DURING THE PROBE IS A START THAT DID NOT
         // HAPPEN, not one reported RUNNING over a stack that is gone.
@@ -1299,6 +1300,67 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
                 LocalNetUi.lstHostName(lstRole(), strDomainWeb), strDomainWeb)) {
             System.out.println(strLine);
         }
+    }
+
+
+    /**
+     * ONE MORE DATABASE ON THE STACK'S OWN CLUSTER, for what a caller runs
+     * beside the stack - a unit's PQS. Created when it is not there.
+     *
+     * @param strDatabase the database name, an unquoted identifier
+     * @throws IllegalStateException when PostgreSQL is not running
+     */
+    public void ensureDatabase(String strDatabase) {
+        // READ AS healthOf READS IT: called once the stack is up, when the
+        // field no longer moves until close().
+        SandboxPostgres postgresHere = postgres;
+        if (postgresHere == null)
+            throw new IllegalStateException("PostgreSQL is not running; cannot create "
+                    + strDatabase);
+        postgresHere.ensureDatabase(strDatabase);
+    }
+
+
+    /**
+     * @return the stock Canton jar the canton namespace runs on
+     */
+    public Path fileJarCanton() {
+        return image.fileJar();
+    }
+
+
+    /**
+     * THE BUNDLE'S OWN PAGES ON ONE PORT, for a caller that serves them
+     * itself behind one entry point - his decision 6 of 2026-12-15. The same
+     * sites {@link #startWeb} builds, every one on that port and each page's
+     * config.js written for that origin. Nothing is started here, and the
+     * pages on their own ports are not touched.
+     *
+     * CALLED AFTER {@link #start}: the names typed at the login boxes and
+     * the audiences are read from the staged environment.
+     *
+     * @param nPort the one port a browser reaches them on
+     * @return one site per participant, sv first; none when the pages are
+     *         off or the bundle carries none
+     */
+    public List<LocalNetUi.Site> lstSiteWebOn(int nPort) {
+        if (!flagUi || !Files.isDirectory(dirWebUis()))
+            return List.of();
+        Map<String, Integer> mapPort = new LinkedHashMap<>();
+        for (String strRole : lstRole()) {
+            mapPort.put(strRole, Integer.valueOf(nPort));
+        }
+        return LocalNetUi.lstSite(STR_HOST, ports, mapPort, mapAudience(), mapLogin(), auth,
+                strDomainWeb);
+    }
+
+
+    /**
+     * @return the bundle's directory of pages, one directory per page,
+     *         whether or not it is there
+     */
+    public Path dirWebUis() {
+        return dirBundle.resolve("web-uis");
     }
 
 

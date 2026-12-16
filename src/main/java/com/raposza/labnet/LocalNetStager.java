@@ -52,6 +52,13 @@ public final class LocalNetStager {
     private static final List<String> LST_ROLE_BUNDLE =
             List.of("app-provider", "app-user", "sv");
 
+    /** The bundle's participant whose files a written one is shaped after. */
+    private static final String STR_ROLE_SHAPE = "app-user";
+
+    /** A participant's own identifier, as the bundle's files give it from 0.11.0. */
+    private static final Pattern PAT_IDENTIFIER_NAME =
+            Pattern.compile("^\\s*init\\.identity\\.identifier\\.name\\s*=.*$");
+
     private final Path dirBundle;
     private final Path dirRun;
     private final LocalNetAuth auth;
@@ -122,6 +129,7 @@ public final class LocalNetStager {
             writeOver(dirOn.resolve("app.conf"),
                     STR_MARK_GENERATED
                     + "canton.participants." + strRole + " = ${_participant} {\n"
+                    + strIdentifierName()
                     + "  storage.config.properties.databaseName = "
                     + LocalNetSpec.strDbParticipant(strRole) + "\n"
                     + "}\n");
@@ -142,6 +150,41 @@ public final class LocalNetStager {
                 + "  }\n"
                 + "}\n");
         writeOver(dirOn.resolve("app-auth.conf"), auth.strConfSplice(strRole));
+    }
+
+
+    /**
+     * THE PARTICIPANT'S OWN IDENTIFIER, WHERE THE BUNDLE ASKS FOR ONE -
+     * measured on Splice 0.11.0 with Canton 3.8.1, his run of 2026-12-15:
+     *
+     * <pre>
+     *   at 'canton.participants.seller.init.identity.identifier':
+     *     - (.../canton/app/app.conf: 48) Key not found: 'name'.
+     * </pre>
+     *
+     * From 0.11.0 the `_participant` template sets
+     * `init.identity.identifier.type = explicit` and each of the bundle's
+     * participants gives the name itself, "the identifier its Splice app
+     * expects (canton-identifier-config.participant)" in the bundle's own
+     * words. A written participant's validator app inherits
+     * `_validator_backend`, as app-user's does, so it expects what app-user's
+     * expects: the line is COPIED from the bundle's app-user file, not
+     * restated. A bundle whose file has no such line - every one before
+     * 0.11.0 - gets none, and the written file is what it was.
+     *
+     * @return the line, indented and ending in a newline, or ""
+     * @throws IOException when the bundle's file is there and cannot be read
+     */
+    private String strIdentifierName() throws IOException {
+        Path fileShape = dirLocalnet().resolve("conf").resolve(LocalNetRunner.STR_NS_CANTON)
+                .resolve(STR_ROLE_SHAPE).resolve("app.conf");
+        if (!Files.isRegularFile(fileShape))
+            return "";
+        for (String strLine : Files.readAllLines(fileShape, StandardCharsets.UTF_8)) {
+            if (PAT_IDENTIFIER_NAME.matcher(strLine).matches())
+                return "  " + strLine.trim() + "\n";
+        }
+        return "";
     }
 
 

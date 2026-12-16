@@ -94,6 +94,8 @@ class LocalNetStagerGeneratedTest {
         // NO PORT IS WRITTEN: every one of them is a -C override on this
         // node's own path - LocalNetPorts.mapOverride.
         assertFalse(strNew.contains("port"), strNew);
+        // AND NO IDENTIFIER, for a bundle whose own files give none.
+        assertFalse(strNew.contains("identifier"), strNew);
         assertTrue(Files.isRegularFile(dirApp.resolve(STR_ROLE_NEW + "/on/app-auth.conf")));
 
         String strConf = Files.readString(fileConf, StandardCharsets.UTF_8);
@@ -144,6 +146,34 @@ class LocalNetStagerGeneratedTest {
                 mapEnv.get("BANK_A_VALIDATOR_ONBOARDING_SECRET"));
         // THE BUNDLE'S OWN NAMES ARE NOT TOUCHED.
         assertEquals("https://canton.network.global", mapEnv.get("AUTH_APP_USER_AUDIENCE"));
+    }
+
+
+    /**
+     * Splice 0.11.0: the bundle's participants name their own identifier, and
+     * Canton 3.8.1 refuses one that does not - his run of 2026-12-15.
+     */
+    @Test
+    void theFourthParticipantTakesTheIdentifierTheBundlesOwnGive(@TempDir Path dirTmp)
+            throws IOException {
+        Path dirBundle = dirTmp.resolve("splice-node");
+        writeBundle(dirBundle);
+        Files.writeString(
+                dirBundle.resolve("docker-compose/localnet/conf/canton/app-user/app.conf"),
+                "canton.participants.app-user = ${_participant} {\n"
+                + "  init.identity.identifier.name = \"participant\"\n"
+                + "  storage.config.properties.databaseName = participant-app-user\n"
+                + "}\n", StandardCharsets.UTF_8);
+        LocalNetStager stager = new LocalNetStager(dirBundle, dirTmp.resolve("run"),
+                LocalNetAuth.ofUnsafe(), LST_ROLE);
+
+        Path fileConf = stager.stage("canton");
+
+        String strNew = Files.readString(
+                fileConf.getParent().resolve(STR_ROLE_NEW + "/on/app.conf"),
+                StandardCharsets.UTF_8);
+        assertTrue(strNew.contains("  init.identity.identifier.name = \"participant\"\n"),
+                strNew);
     }
 
 }

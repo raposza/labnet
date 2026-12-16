@@ -3,6 +3,7 @@
 package com.raposza.labnet;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
@@ -766,9 +767,9 @@ public final class LocalNetWeb implements AutoCloseable {
             }
         }
 
-        HttpResponse<byte[]> response;
+        HttpResponse<InputStream> response;
         try {
-            response = client.send(bld.build(), HttpResponse.BodyHandlers.ofByteArray());
+            response = client.send(bld.build(), HttpResponse.BodyHandlers.ofInputStream());
         }
         catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -788,12 +789,36 @@ public final class LocalNetWeb implements AutoCloseable {
                 exchange.getResponseHeaders().add(entry.getKey(), strValue);
             }
         }
-        byte[] arrOut = response.body();
-        exchange.sendResponseHeaders(response.statusCode(), arrOut.length == 0 ? -1
-                : arrOut.length);
-        if (arrOut.length > 0) {
+        // THE BODY IS STREAMED, NOT READ WHOLE FIRST - his screenshot of
+        // 2026-12-15: pontes-mock's live log is a server-sent event stream,
+        // which never ends, so a proxy that waited for the end forwarded
+        // nothing and the page stayed on "connecting". A length the upstream
+        // states is passed on; without one the answer is chunked, and every
+        // read is flushed so an event arrives when it is sent.
+        try (InputStream streamUp = response.body()) {
+            int nStatus = response.statusCode();
+            long nLength;
+            try {
+                nLength = response.headers().firstValueAsLong("content-length").orElse(-1L);
+            }
+            catch (NumberFormatException ex) {
+                nLength = -1L;
+            }
+            if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod()) || nStatus == 204
+                    || nStatus == 304 || nLength == 0) {
+                exchange.sendResponseHeaders(nStatus, -1);
+                return;
+            }
+            // 0 IS com.sun.net.httpserver's WORD FOR CHUNKED.
+            exchange.sendResponseHeaders(nStatus, nLength > 0 ? nLength : 0);
             try (OutputStream stream = exchange.getResponseBody()) {
-                stream.write(arrOut);
+                byte[] arrBuffer = new byte[8192];
+                int cntRead = streamUp.read(arrBuffer);
+                while (cntRead >= 0) {
+                    stream.write(arrBuffer, 0, cntRead);
+                    stream.flush();
+                    cntRead = streamUp.read(arrBuffer);
+                }
             }
         }
     }

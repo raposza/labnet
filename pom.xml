@@ -14,6 +14,17 @@
   as it was released to Maven Central on 2026-12-13. Nothing new enters the
   build with this file - SUITE.md B1.
 
+  SINCE THEN, on his approval of 2026-12-15: raposza-runtime 0.9.0 (the app
+  supervisor) and jackson-databind, because the description file of a setup
+  is JSON (infra-plans, plans/description-format-v1.md).
+
+  2026-12-16, his decision: raposza-runtime 0.10.0, for VersionId, Edition and
+  InstallException in com.raposza.runtime.install.
+
+  2026-12-16T13:16:10Z, his word "We should use the Design": raposza-design,
+  the tokens, fonts and logo the control page is drawn with. 0.4.0, the
+  version on Maven Central, as Raposza Tech has it.
+
   MAVEN CENTRAL IS THE TARGET (MAVEN.md, Publishing to Maven Central): the
   metadata Central requires is below the description, and the source,
   javadoc, signing and publishing plugins are raposza-runtime's.
@@ -25,7 +36,7 @@
 
     <groupId>com.raposza</groupId>
     <artifactId>raposza-labnet</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
     <packaging>jar</packaging>
     <name>raposza-labnet</name>
     <description>DA's Splice LocalNet topology run natively, without Docker: embedded PostgreSQL, stock Canton, the Splice node and its web UIs in one process</description>
@@ -63,11 +74,18 @@
 
         <!-- SandboxPostgres, StackService_i, PortClass and RaposzaHome, from
              the motherspace raposza/infra/runtime, on Maven Central. -->
-        <raposza.runtime.version>0.8.0</raposza.runtime.version>
+        <raposza.runtime.version>0.10.0</raposza.runtime.version>
         <!-- raposza-runtime's version. The class is also inside the canton
              jar at runtime; the two must not diverge. -->
         <postgresql.driver.version>42.7.13</postgresql.driver.version>
         <junit.version>5.11.3</junit.version>
+        <!-- Reads the description file. The version the publishing plugin
+             is already held to below, so one Jackson line is in the build. -->
+        <jackson.version>2.23.1</jackson.version>
+        <!-- Raposza Design: the control page's fonts, tokens and logo, served
+             from this jar's own classpath - GUIDELINE.md section 2. No
+             dependency of its own at runtime. -->
+        <raposza.design.version>0.4.0</raposza.design.version>
 
         <maven.enforcer.version>3.6.3</maven.enforcer.version>
         <maven.compiler.plugin.version>3.16.0</maven.compiler.plugin.version>
@@ -99,6 +117,18 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <version>${postgresql.driver.version}</version>
+        </dependency>
+        <!-- SetupDescription reads a setup's description file with it. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+        <!-- SetupControl serves its page's fonts, tokens and logo from it. -->
+        <dependency>
+            <groupId>com.raposza.design</groupId>
+            <artifactId>raposza-design</artifactId>
+            <version>${raposza.design.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -466,7 +496,9 @@
                                 <version>3.6.1</version>
                             </dependency>
                             <!-- Bouncy Castle 1.87 over the 1.81 it brings,
-                                 as raposza-runtime has it. -->
+                                 as raposza-runtime has it. bcutil too, so
+                                 the set is one version: the plugin's own
+                                 Bouncy Castle signer loads all three. -->
                             <dependency>
                                 <groupId>org.bouncycastle</groupId>
                                 <artifactId>bcprov-jdk18on</artifactId>
@@ -475,6 +507,11 @@
                             <dependency>
                                 <groupId>org.bouncycastle</groupId>
                                 <artifactId>bcpg-jdk18on</artifactId>
+                                <version>1.87</version>
+                            </dependency>
+                            <dependency>
+                                <groupId>org.bouncycastle</groupId>
+                                <artifactId>bcutil-jdk18on</artifactId>
                                 <version>1.87</version>
                             </dependency>
                         </dependencies>

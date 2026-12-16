@@ -583,6 +583,43 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
      *        Splice 0.10.2
      * @return -C key to value
      */
+    /** The sequencer's BFT peer endpoint, counted from the node block's first port. */
+    public static final int N_SLOT_PEER = 8;
+
+    /** The app synchronizer's sequencer's, counted the same way. */
+    public static final int N_SLOT_PEER_APP = 9;
+
+
+    /**
+     * THE BFT PEER ENDPOINT OF A SEQUENCER FOLLOWS THE BLOCK. The bundle
+     * states it as a number of its own - `initial-network.server-endpoint`,
+     * port and external-port 5010 for `sequencer` and 5020 for
+     * `app-sequencer`, address 0.0.0.0, read off Splice 0.11.0's
+     * `docker-compose/localnet/conf/canton` on 2026-12-16 - and nothing
+     * moved it, so a second LabNet on one machine ended in "Failed to bind
+     * to address /0.0.0.0:5010", his run of 2026-12-16 14:34.
+     *
+     * It sits in sv's own ten, above sv's six ports: sv is no unit, so no
+     * PQS health port is counted there. It binds the host the nodes dial
+     * and not every interface: a LabNet has one sequencer and no peer.
+     *
+     * ONLY ON A BLOCK NUMBERING. The bundle's own numbering, which the
+     * Windows runner binds, is left as the bundle states it.
+     */
+    private void putPeerEndpoint(Map<String, String> mapOut, String strSequencer, int nSlot,
+            String strHost) {
+        int nFirst = nPortFirst();
+        Integer nPortPublic = mapPort.get("sequencer.public");
+        if (nFirst <= 0 || nPortPublic == null || nPortPublic.intValue() != nFirst + N_OFFSET_INFRA)
+            return;
+        String strEndpoint = "canton.sequencers." + strSequencer
+                + ".sequencer.config.initial-network.server-endpoint.";
+        mapOut.put(strEndpoint + "address", strHost);
+        mapOut.put(strEndpoint + "port", String.valueOf(nFirst + nSlot));
+        mapOut.put(strEndpoint + "external-port", String.valueOf(nFirst + nSlot));
+    }
+
+
     public Map<String, String> mapOverride(String strNamespace, String strHost,
             boolean flagAdminClientConfig) {
         Map<String, String> mapOut = new LinkedHashMap<>();
@@ -607,8 +644,10 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
                     String.valueOf(nPortOf("mediator.admin")));
             mapOut.put("canton.mediators.mediator.monitoring.grpc-health-server.port",
                     String.valueOf(nPortOf("mediator.grpc-health")));
+            putPeerEndpoint(mapOut, "sequencer", N_SLOT_PEER, strHost);
             if (!flagAppSynchronizer())
                 return mapOut;
+            putPeerEndpoint(mapOut, "app-sequencer", N_SLOT_PEER_APP, strHost);
             mapOut.put("canton.sequencers.app-sequencer.public-api.port",
                     String.valueOf(nPortOf("app-sequencer.public")));
             mapOut.put("canton.sequencers.app-sequencer.admin-api.port",

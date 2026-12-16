@@ -94,6 +94,12 @@ public final class LocalNetProbe {
     private final LocalNetStager stager;
     private final List<String> lstFailure = new ArrayList<>();
 
+    /** The Canton jar the stack runs, or null to ask the environment. */
+    private Path fileJarCanton;
+
+    /** The Splice bundle the stack runs, or null to look at every bundle. */
+    private Path dirBundleRun;
+
     public LocalNetProbe(String strHost, int nPortPg) {
         this(strHost, nPortPg, null);
     }
@@ -125,6 +131,22 @@ public final class LocalNetProbe {
         this.ports = portsNew;
         this.nPortPg = portsNew.nPortPostgres();
         this.stager = stager;
+    }
+
+
+    /**
+     * WHAT THE STACK ACTUALLY RUNS, so that the DAR listing reports that
+     * and nothing else. Without it the probe asked the environment for a
+     * Canton jar - and said there was none when the runner had been given
+     * one with `--canton-jar` - and listed the DARs of every Splice bundle
+     * on the machine: 0.7.4's first, on a 0.11.0 stack, seen 2026-12-16.
+     *
+     * @param fileJarCantonNew the Canton jar the runner resolved, or null
+     * @param dirBundleNew the Splice bundle the runner starts, or null
+     */
+    public void useInstallation(Path fileJarCantonNew, Path dirBundleNew) {
+        this.fileJarCanton = fileJarCantonNew;
+        this.dirBundleRun = dirBundleNew;
     }
 
 
@@ -480,7 +502,8 @@ public final class LocalNetProbe {
      */
     private void probeDars() {
         System.out.println("--- daml archives on disk");
-        Path fileJar = CantonImage.fromEnvironment().fileJar();
+        Path fileJar = fileJarCanton != null ? fileJarCanton
+                : CantonImage.fromEnvironment().fileJar();
         if (fileJar == null) {
             System.out.println("  no canton jar to look inside");
         }
@@ -502,7 +525,9 @@ public final class LocalNetProbe {
                 System.out.println("  canton jar: none");
         }
 
-        Path dirSplice = SpliceInstallations.dirRoot();
+        // THE BUNDLE THE STACK RUNS when the runner said which; every bundle
+        // on the machine only for a probe that was told nothing.
+        Path dirSplice = dirBundleRun != null ? dirBundleRun : SpliceInstallations.dirRoot();
         if (!Files.isDirectory(dirSplice)) {
             System.out.println("  " + dirSplice + ": not there");
             return;
