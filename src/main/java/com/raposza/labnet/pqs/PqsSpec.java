@@ -71,6 +71,9 @@ public record PqsSpec(PqsInstallation installation, String strCantonLine, String
 
     public static final String STR_DEFAULT_PREFIX = "pqs";
 
+    /** The most characters a prefix, which is the database name, may have. */
+    public static final int N_PREFIX_MAX = 41;
+
     /**
      * Long enough for a real scribe to migrate its schema and seed from an ACS
      * that is empty or nearly so. A corpus large enough to need more than this
@@ -84,7 +87,8 @@ public record PqsSpec(PqsInstallation installation, String strCantonLine, String
      * when it is unquoted. Rejected here rather than at CREATE DATABASE, so
      * the complaint names the prefix where it was given.
      */
-    private static final Pattern PAT_PREFIX = Pattern.compile("[a-z_][a-z0-9_]{0,40}");
+    private static final Pattern PAT_PREFIX =
+            Pattern.compile("[a-z_][a-z0-9_]{0," + (PqsSpec.N_PREFIX_MAX - 1) + "}");
 
 
     public PqsSpec {

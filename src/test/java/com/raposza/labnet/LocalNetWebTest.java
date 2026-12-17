@@ -102,6 +102,59 @@ class LocalNetWebTest {
 
 
     /**
+     * Ticket labnet-5: what a request is forwarded to is told the host it
+     * came for, and never the caller's own word for it.
+     */
+    @Test
+    void theHostARequestCameForIsPassedOnAndNotTheCallersWordForIt() throws Exception {
+        Path dirTemp = Files.createTempDirectory("localnet-web-host");
+        HttpServer upstream = HttpServer
+                .create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        upstream.createContext("/", exchange -> {
+            List<String> lstHost = exchange.getRequestHeaders()
+                    .get(LocalNetWeb.STR_HEADER_FORWARDED_HOST);
+            byte[] arrBody = ("XFH:" + (lstHost == null ? "" : String.join(",", lstHost)) + ";")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, arrBody.length);
+            try (OutputStream stream = exchange.getResponseBody()) {
+                stream.write(arrBody);
+            }
+        });
+        upstream.start();
+        String strUp = "http://127.0.0.1:" + upstream.getAddress().getPort();
+        LocalNetUi.Site site = new LocalNetUi.Site("entry", 0, "entry", List.of(
+                new LocalNetUi.Vhost("labnet.localhost", null, null,
+                        List.of(new LocalNetUi.Route("/", strUp)), false)));
+
+        LocalNetWeb web = new LocalNetWeb("127.0.0.1", dirTemp, List.of(site), null);
+        web.start();
+        try {
+            int nPort = web.lstPortBound().get(0).intValue();
+            String strAnswer;
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress("127.0.0.1", nPort), 2000);
+                socket.setSoTimeout(5000);
+                String strRequest = "POST /api/apps/x/stop HTTP/1.1\r\n"
+                        + "Host: labnet.localhost:31230\r\n"
+                        + "X-Forwarded-Host: evil.example\r\n"
+                        + "Content-Length: 0\r\nConnection: close\r\n\r\n";
+                OutputStream stream = socket.getOutputStream();
+                stream.write(strRequest.getBytes(StandardCharsets.UTF_8));
+                stream.flush();
+                strAnswer = new String(socket.getInputStream().readAllBytes(),
+                        StandardCharsets.UTF_8);
+            }
+
+            assertTrue(strAnswer.contains("XFH:labnet.localhost:31230;"), strAnswer);
+        }
+        finally {
+            web.stop();
+            upstream.stop(0);
+        }
+    }
+
+
+    /**
      * `todo.md` L-12: the request log rotates. With the ceiling at 300 B a few
      * requests move `web.log` to `web.log.1` and begin a new one, and the live
      * file never grows past the ceiling plus one line.

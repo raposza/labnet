@@ -25,7 +25,7 @@ import java.util.Set;
  * it is `first + role index x stride + slot index`, the indexes read from
  * {@link #LST_ROLE}, {@link #LST_SLOT_ROLE} and {@link #LST_SLOT_INFRA}. The
  * node block's default is the SAME 30010 Sandbox Simple takes: a developer
- * never runs Sandbox Simple and LocalNetND at once, so the two products occupy
+ * never runs Sandbox Simple and LabNet at once, so the two products occupy
  * one block rather than two that have to be kept apart.
  *
  * <pre>
@@ -41,7 +41,7 @@ import java.util.Set;
  * </pre>
  *
  * **TWENTY-THREE PARTICIPANTS, not three - his instruction of 2026-11-17**,
- * for LocalNetND's alternative topologies: the three the Splice bundle ships
+ * for LabNet's alternative topologies: the three the Splice bundle ships
  * and up to twenty more that join the network as another organization would.
  * {@link #N_ROLE_MAX} is the whole of that number and the infrastructure block
  * sits ABOVE it, which is what moved: `sequencer.public` was `first + 30` and
@@ -298,7 +298,7 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
 
 
     /**
-     * THE TWO BLOCKS, and the defaults are where LocalNetND now runs.
+     * THE TWO BLOCKS, and the defaults are where LabNet now runs.
      *
      * @param nPortFirst the node block's first port
      * @param nPortUiFirst the web UI block's first port
@@ -608,15 +608,85 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
      */
     private void putPeerEndpoint(Map<String, String> mapOut, String strSequencer, int nSlot,
             String strHost) {
-        int nFirst = nPortFirst();
-        Integer nPortPublic = mapPort.get("sequencer.public");
-        if (nFirst <= 0 || nPortPublic == null || nPortPublic.intValue() != nFirst + N_OFFSET_INFRA)
+        if (!flagBlock())
             return;
+        int nFirst = nPortFirst();
         String strEndpoint = "canton.sequencers." + strSequencer
                 + ".sequencer.config.initial-network.server-endpoint.";
         mapOut.put(strEndpoint + "address", strHost);
         mapOut.put(strEndpoint + "port", String.valueOf(nFirst + nSlot));
         mapOut.put(strEndpoint + "external-port", String.valueOf(nFirst + nSlot));
+    }
+
+
+    /**
+     * @return whether this is a block numbering - {@link #ofRoles} - and not
+     *         the bundle's own: the infrastructure block sits where the rule
+     *         puts it above the first port
+     */
+    private boolean flagBlock() {
+        int nFirst = nPortFirst();
+        Integer nPortPublic = mapPort.get("sequencer.public");
+        return nFirst > 0 && nPortPublic != null
+                && nPortPublic.intValue() == nFirst + N_OFFSET_INFRA;
+    }
+
+
+    /**
+     * EVERY PORT A NODE OPENS LISTENS ON THE HOST THE NODES DIAL, NOT ON
+     * EVERY INTERFACE - ticket labnet-7. The bundle states `0.0.0.0` for
+     * each, which a container needs and a machine on a network does not:
+     * his `ss` listing of 2026-12-16 20:34 showed 38 node ports of a LabNet
+     * on `*`, the participants' Ledger APIs among them, behind HS256 tokens
+     * over a published secret.
+     *
+     * THE KEYS WERE READ, NOT DERIVED: off the Splice repository's
+     * `cluster/compose/localnet/conf`, branch main, on 2026-12-17 -
+     * `canton/app.conf` (the `_participant` anchor: `ledger-api`,
+     * `admin-api`, `http-ledger-api`, `monitoring.http-health-server`,
+     * `monitoring.grpc-health-server`), `canton/sv/app.conf` and
+     * `canton/app-provider/app.conf` (a sequencer's `public-api`,
+     * `admin-api` and `monitoring.grpc-health-server`, a mediator's
+     * `admin-api` and `monitoring.grpc-health-server`), `splice/app.conf`
+     * (the `_validator_backend` anchor's `admin-api`) and
+     * `splice/sv/app.conf` (`scan-app` and `sv`, `admin-api`). Each is
+     * named on the CONCRETE node, as the ports are, so it wins over the
+     * anchor. NOT READ off the 0.11.0 bundle itself, and no gate starts a
+     * stack: the evidence that a key is read is the listing of a running
+     * LabNet, not a start that succeeds.
+     *
+     * ONLY ON A BLOCK NUMBERING, as {@link #putPeerEndpoint}: the bundle's
+     * own numbering, which the Windows runner binds, is left as the bundle
+     * states it.
+     *
+     * @param mapOut the overrides
+     * @param strHost what the nodes dial each other on
+     * @param arrApi the path of each listening API, ending in a dot
+     */
+    private void putBind(Map<String, String> mapOut, String strHost, String... arrApi) {
+        if (!flagBlock())
+            return;
+        for (String strApi : arrApi) {
+            mapOut.put(strApi + "address", strHost);
+        }
+    }
+
+
+    /**
+     * @param mapOut the overrides
+     * @param strHost what the nodes dial each other on
+     * @param strSequencer `sequencer` or `app-sequencer`
+     * @param strMediator `mediator` or `app-mediator`
+     */
+    private void putBindSynchronizer(Map<String, String> mapOut, String strHost,
+            String strSequencer, String strMediator) {
+        String strNodeSequencer = "canton.sequencers." + strSequencer + ".";
+        String strNodeMediator = "canton.mediators." + strMediator + ".";
+        putBind(mapOut, strHost, strNodeSequencer + "public-api.",
+                strNodeSequencer + "admin-api.",
+                strNodeSequencer + "monitoring.grpc-health-server.",
+                strNodeMediator + "admin-api.",
+                strNodeMediator + "monitoring.grpc-health-server.");
     }
 
 
@@ -633,6 +703,10 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
                         String.valueOf(nPortHttpHealth(strRole)));
                 mapOut.put(strNode + "monitoring.grpc-health-server.port",
                         String.valueOf(nPortGrpcHealth(strRole)));
+                putBind(mapOut, strHost, strNode + "ledger-api.", strNode + "admin-api.",
+                        strNode + "http-ledger-api.",
+                        strNode + "monitoring.http-health-server.",
+                        strNode + "monitoring.grpc-health-server.");
             }
             mapOut.put("canton.sequencers.sequencer.public-api.port",
                     String.valueOf(nPortOf("sequencer.public")));
@@ -645,9 +719,11 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
             mapOut.put("canton.mediators.mediator.monitoring.grpc-health-server.port",
                     String.valueOf(nPortOf("mediator.grpc-health")));
             putPeerEndpoint(mapOut, "sequencer", N_SLOT_PEER, strHost);
+            putBindSynchronizer(mapOut, strHost, "sequencer", "mediator");
             if (!flagAppSynchronizer())
                 return mapOut;
             putPeerEndpoint(mapOut, "app-sequencer", N_SLOT_PEER_APP, strHost);
+            putBindSynchronizer(mapOut, strHost, "app-sequencer", "app-mediator");
             mapOut.put("canton.sequencers.app-sequencer.public-api.port",
                     String.valueOf(nPortOf("app-sequencer.public")));
             mapOut.put("canton.sequencers.app-sequencer.admin-api.port",
@@ -669,6 +745,7 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
         for (String strRole : lstLive) {
             String strApp = "canton.validator-apps." + strRole + "-validator_backend.";
             mapOut.put(strApp + "admin-api.port", String.valueOf(nPortValidator(strRole)));
+            putBind(mapOut, strHost, strApp + "admin-api.");
         }
         // EVERY PARTICIPANT BUT THE SV NAMES ITS PARTICIPANT CLIENT ITSELF -
         // the shape the bundle's own app-provider and app-user files have, and
@@ -699,12 +776,14 @@ public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
         }
 
         mapOut.put("canton.scan-apps.scan-app.admin-api.port", String.valueOf(nPortScan()));
+        putBind(mapOut, strHost, "canton.scan-apps.scan-app.admin-api.");
         mapOut.put("canton.scan-apps.scan-app.synchronizer-nodes.current.sequencer.port",
                 String.valueOf(nPortOf("sequencer.admin")));
         mapOut.put("canton.scan-apps.scan-app.synchronizer-nodes.current.mediator.port",
                 String.valueOf(nPortOf("mediator.admin")));
 
         mapOut.put("canton.sv-apps.sv.admin-api.port", String.valueOf(nPortSvApp()));
+        putBind(mapOut, strHost, "canton.sv-apps.sv.admin-api.");
         mapOut.put("canton.sv-apps.sv.scan.public-url", strUrlScan);
         mapOut.put("canton.sv-apps.sv.scan.internal-url", strUrlScan);
         String strNodes = "canton.sv-apps.sv.local-synchronizer-nodes.current.";

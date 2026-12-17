@@ -90,6 +90,12 @@ public final class LocalNetUi {
     /** What every page name ends in unless a stack is given a domain. */
     public static final String STR_DOMAIN_DEFAULT = "localhost";
 
+    /** How a browser reaches the pages, unless a reverse proxy says otherwise. */
+    public static final String STR_SCHEME_HTTP = "http";
+
+    /** How a browser reaches the pages behind a reverse proxy that terminates TLS. */
+    public static final String STR_SCHEME_HTTPS = "https";
+
     public static final String STR_LABEL_WALLET = "wallet";
 
     public static final String STR_LABEL_ANS = "ans";
@@ -368,6 +374,34 @@ public final class LocalNetUi {
     public static List<Site> lstSite(String strHost, LocalNetPorts ports,
             Map<String, Integer> mapPortUi, Map<String, String> mapAudience,
             Map<String, String> mapLogin, LocalNetAuth auth, String strDomain) {
+        return lstSite(strHost, ports, mapPortUi, mapAudience, mapLogin, auth, strDomain,
+                STR_SCHEME_HTTP, 0);
+    }
+
+
+    /**
+     * The same sites, as a browser reaches them through a reverse proxy -
+     * his word of 2026-12-17 06:49: every `config.js` names its services on
+     * that scheme and port, so a page served over https calls https. Each
+     * site still binds its own port.
+     *
+     * @param strHost what the backends are dialled on
+     * @param ports the numbering the backends are bound on
+     * @param mapPortUi role to UI port
+     * @param mapAudience role to the audience its participant demands
+     * @param mapLogin role to the name typed at its login box
+     * @param auth what the stack verifies
+     * @param strDomain what every page name ends in, or null for `localhost`
+     * @param strScheme how a browser reaches the pages, http or https
+     * @param nPortBrowser the port a browser reaches them on, or 0 for each
+     *        site's own
+     * @return one site per participant the numbering carries, sv first
+     * @throws IllegalArgumentException when the domain is not a domain name
+     */
+    public static List<Site> lstSite(String strHost, LocalNetPorts ports,
+            Map<String, Integer> mapPortUi, Map<String, String> mapAudience,
+            Map<String, String> mapLogin, LocalNetAuth auth, String strDomain,
+            String strScheme, int nPortBrowser) {
         String strDom = strDomainRequired(strDomain);
         List<Site> lstSite = new ArrayList<>();
         for (String strRole : ports.lstRoleLive()) {
@@ -378,9 +412,10 @@ public final class LocalNetUi {
             // other participant is a validator and carries the same two pages
             // whatever it is called.
             lstSite.add(LocalNetPorts.STR_ROLE_SV.equals(strRole)
-                    ? siteSv(strHost, ports, nPortUi, strAudience, strLogin, auth, strDom)
+                    ? siteSv(strHost, ports, nPortUi, strAudience, strLogin, auth, strDom,
+                            strScheme, nPortBrowser)
                     : siteValidator(strHost, ports, strRole, nPortUi, strAudience, strLogin,
-                            auth, strDom));
+                            auth, strDom, strScheme, nPortBrowser));
         }
         return lstSite;
     }
@@ -398,7 +433,9 @@ public final class LocalNetUi {
      * @return the sv site
      */
     private static Site siteSv(String strHost, LocalNetPorts ports, int nPort,
-            String strAudience, String strLogin, LocalNetAuth auth, String strDomain) {
+            String strAudience, String strLogin, LocalNetAuth auth, String strDomain,
+            String strScheme, int nPortBrowser) {
+        int nPortSeen = nPortBrowser > 0 ? nPortBrowser : nPort;
         String strUpSv = strUp(strHost, ports.nPortSvApp());
         String strUpScan = strUp(strHost, ports.nPortScan());
         String strUpValidator = strUp(strHost, ports.nPortValidator("sv"));
@@ -408,20 +445,20 @@ public final class LocalNetUi {
 
         List<Vhost> lstVhost = new ArrayList<>();
         lstVhost.add(new Vhost(strHostSv, "sv",
-                strConfigSv(strOrigin(strHostSv, nPort), strAudience, auth),
+                strConfigSv(strOrigin(strScheme, strHostSv, nPortSeen), strAudience, auth),
                 List.of(new Route("/api/sv", strUpSv)), false));
         lstVhost.add(new Vhost(strHostScan, "scan",
-                strConfigScan(strOrigin(strHostScan, nPort)),
+                strConfigScan(strOrigin(strScheme, strHostScan, nPortSeen)),
                 List.of(new Route("/api/scan", strUpScan),
                         new Route("/registry", strUpScan)),
                 false));
         lstVhost.add(vhostWallet("sv", nPort, strUpValidator, strUpScan, strAudience, auth,
-                false, strDomain));
+                false, strDomain, strScheme, nPortBrowser));
         lstVhost.add(new Vhost(strHostIn(STR_LABEL_CANTON, strDomain), null, null,
                 List.of(new Route("/docs/openapi", strUpJson), new Route("/v2", strUpJson)),
                 true));
         lstVhost.add(vhostWallet("sv", nPort, strUpValidator, strUpScan, strAudience, auth,
-                true, strDomain));
+                true, strDomain, strScheme, nPortBrowser));
         return new Site("sv", nPort, strLogin, lstVhost);
     }
 
@@ -437,7 +474,8 @@ public final class LocalNetUi {
      */
     private static Site siteValidator(String strHost, LocalNetPorts ports, String strRole,
             int nPort, String strAudience, String strLogin, LocalNetAuth auth,
-            String strDomain) {
+            String strDomain, String strScheme, int nPortBrowser) {
+        int nPortSeen = nPortBrowser > 0 ? nPortBrowser : nPort;
         String strUpValidator = strUp(strHost, ports.nPortValidator(strRole));
         String strUpJson = strUp(strHost, ports.nPortJson(strRole));
         String strUpScan = strUp(strHost, ports.nPortScan());
@@ -448,13 +486,14 @@ public final class LocalNetUi {
         String strHostWallet = strHostRole(strRole, strHostWalletAlias);
         String strHostAns = strHostRole(strRole, strHostAnsAlias);
         Vhost vhostAns = new Vhost(strHostAns, "ans",
-                strConfigAns(strOrigin(strHostAns, nPort), strOrigin(strHostWallet, nPort),
+                strConfigAns(strOrigin(strScheme, strHostAns, nPortSeen),
+                        strOrigin(strScheme, strHostWallet, nPortSeen),
                         strAudience, auth),
                 List.of(new Route("/api/validator", strUpValidator)), false);
 
         List<Vhost> lstVhost = new ArrayList<>();
         lstVhost.add(vhostWallet(strRole, nPort, strUpValidator, strUpScan, strAudience, auth,
-                false, strDomain));
+                false, strDomain, strScheme, nPortBrowser));
         lstVhost.add(vhostAns);
         lstVhost.add(new Vhost(strHostIn(STR_LABEL_CANTON, strDomain), null, null,
                 List.of(new Route("/", strUpJson)), true));
@@ -463,10 +502,11 @@ public final class LocalNetUi {
         // THE UPSTREAM NAMES, each configured for its own origin - the class
         // comment says why.
         lstVhost.add(vhostWallet(strRole, nPort, strUpValidator, strUpScan, strAudience, auth,
-                true, strDomain));
+                true, strDomain, strScheme, nPortBrowser));
         lstVhost.add(vhostAns.alias(strHostAnsAlias,
-                strConfigAns(strOrigin(strHostAnsAlias, nPort),
-                        strOrigin(strHostWalletAlias, nPort), strAudience, auth)));
+                strConfigAns(strOrigin(strScheme, strHostAnsAlias, nPortSeen),
+                        strOrigin(strScheme, strHostWalletAlias, nPortSeen), strAudience,
+                        auth)));
         return new Site(strRole, nPort, strLogin, lstVhost);
     }
 
@@ -479,11 +519,12 @@ public final class LocalNetUi {
      */
     private static Vhost vhostWallet(String strRole, int nPort, String strUpValidator,
             String strUpScan, String strAudience, LocalNetAuth auth, boolean flagAlias,
-            String strDomain) {
+            String strDomain, String strScheme, int nPortBrowser) {
         String strHostWallet = strHostIn(STR_LABEL_WALLET, strDomain);
         String strHost = flagAlias ? strHostWallet : strHostRole(strRole, strHostWallet);
         return new Vhost(strHost, "wallet",
-                strConfigWallet(strOrigin(strHost, nPort), strAudience, auth),
+                strConfigWallet(strOrigin(strScheme, strHost,
+                        nPortBrowser > 0 ? nPortBrowser : nPort), strAudience, auth),
                 List.of(new Route("/api/validator", strUpValidator),
                         new Route("/api/scan", strUpScan)),
                 false, flagAlias);
@@ -655,8 +696,17 @@ public final class LocalNetUi {
     }
 
 
-    private static String strOrigin(String strName, int nPort) {
-        return "http://" + strName + ":" + nPort;
+    /**
+     * @param strScheme http or https
+     * @param strName a page's host name
+     * @param nPort the port a browser reaches it on
+     * @return the page's origin; the port left out where it is the scheme's
+     *         own, 80 for http and 443 for https, as a browser writes it
+     */
+    public static String strOrigin(String strScheme, String strName, int nPort) {
+        boolean flagDefault = (STR_SCHEME_HTTP.equals(strScheme) && nPort == 80)
+                || (STR_SCHEME_HTTPS.equals(strScheme) && nPort == 443);
+        return strScheme + "://" + strName + (flagDefault ? "" : ":" + nPort);
     }
 
 
@@ -724,7 +774,19 @@ public final class LocalNetUi {
      * @return every page a browser can open
      */
     public static List<Page> lstPage(List<Site> lstSite) {
-        return lstPage(lstSite, false);
+        return lstPage(lstSite, false, STR_SCHEME_HTTP, 0);
+    }
+
+
+    /**
+     * @param lstSite what {@link #lstSite} built
+     * @param strScheme how a browser reaches the pages, http or https
+     * @param nPortBrowser the port a browser reaches them on, or 0 for each
+     *        site's own
+     * @return every page a browser can open, at the address it opens it on
+     */
+    public static List<Page> lstPage(List<Site> lstSite, String strScheme, int nPortBrowser) {
+        return lstPage(lstSite, false, strScheme, nPortBrowser);
     }
 
 
@@ -736,17 +798,19 @@ public final class LocalNetUi {
      * @return one page per alias vhost
      */
     public static List<Page> lstPageAlias(List<Site> lstSite) {
-        return lstPage(lstSite, true);
+        return lstPage(lstSite, true, STR_SCHEME_HTTP, 0);
     }
 
 
-    private static List<Page> lstPage(List<Site> lstSite, boolean flagAlias) {
+    private static List<Page> lstPage(List<Site> lstSite, boolean flagAlias, String strScheme,
+            int nPortBrowser) {
         List<Page> lstPage = new ArrayList<>();
         for (Site site : lstSite) {
             for (Vhost vhost : site.lstVhost()) {
                 if (vhost.strApp() == null || vhost.flagAlias() != flagAlias)
                     continue;
-                lstPage.add(new Page(strOrigin(vhost.strHost(), site.nPort()),
+                lstPage.add(new Page(strOrigin(strScheme, vhost.strHost(),
+                        nPortBrowser > 0 ? nPortBrowser : site.nPort()),
                         strTitle(vhost.strApp(), site.strRole()),
                         "scan".equals(vhost.strApp()) ? null : site.strLogin(),
                         site.strRole()));

@@ -11,6 +11,7 @@ import com.raposza.labnet.LocalNetStatus;
 import com.raposza.labnet.LocalNetToken;
 import com.raposza.labnet.LocalNetUi;
 import com.raposza.labnet.LocalNetWeb;
+import com.raposza.labnet.WebLogin;
 
 import com.raposza.labnet.win.jdbc.WinPgDataSource;
 
@@ -41,7 +42,7 @@ import java.util.jar.Manifest;
 import java.util.stream.Stream;
 
 /**
- * LocalNetND on Windows, with no Docker and no POSIX shell.
+ * LabNet on Windows, with no Docker and no POSIX shell.
  *
  * This is LocalNetRunner's orchestration with two steps replaced, and nothing
  * else. Every other part of the stack is the published one, called through its
@@ -312,7 +313,7 @@ public final class WinLocalNetRunner implements AutoCloseable {
      * @return 0, 1, 2 or N_RC_PARKED, per nRun
      */
     public int run() throws Exception {
-        System.out.println("=== LocalNetND, Windows ===");
+        System.out.println("=== LabNet, Windows ===");
         System.out.println("bundle: " + dirBundle);
         System.out.println("canton: " + image.fileJar());
         System.out.println("rundir: " + dirRun);
@@ -388,7 +389,7 @@ public final class WinLocalNetRunner implements AutoCloseable {
         printSummary();
         System.out.println();
         probe.printVerdict();
-        System.out.println("=== LocalNetND is UP. Ctrl-C to stop.");
+        System.out.println("=== LabNet is UP. Ctrl-C to stop.");
         latch.await();
     }
 
@@ -836,10 +837,22 @@ public final class WinLocalNetRunner implements AutoCloseable {
             return;
         }
 
+        // LABNET'S LOGIN IN FRONT OF EVERY PAGE - ticket labnet-8.
+        WebLogin login;
+        try {
+            login = WebLogin.ofHome(System.out::println);
+        }
+        catch (IOException | RuntimeException ex) {
+            System.out.println("--- web ui NOT STARTED, LabNet's login could not be read or"
+                    + " written: " + ex.getMessage());
+            return;
+        }
+        System.out.println("--- web ui: every page asks for LabNet's login: user "
+                + login.strUser() + ", the password in " + login.fileSource());
         List<LocalNetUi.Site> lstSite = LocalNetUi.lstSite(STR_HOST, mapPortUi(), mapAudience(),
                 mapLogin());
         LocalNetWeb webNew = new LocalNetWeb(STR_HOST, dirWebUis, lstSite,
-                dirRun.resolve("web.log"));
+                dirRun.resolve("web.log"), login);
         List<String> lstMissing = webNew.lstBundleMissing();
         if (!lstMissing.isEmpty())
             System.out.println("--- web ui: MISSING bundles " + String.join(", ", lstMissing));

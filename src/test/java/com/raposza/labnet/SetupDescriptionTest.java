@@ -245,6 +245,30 @@ class SetupDescriptionTest {
 
 
     @Test
+    void aUnitWithPqsAndANameTooLongForItsDatabaseIsRefused() throws IOException {
+        String strFits = "a".repeat(SetupPqs.N_NAME_UNIT_MAX);
+        String strTooLong = strFits + "a";
+        assertEquals(37, SetupPqs.N_NAME_UNIT_MAX);
+
+        String strMessage = strRefusal(strSetup("{ \"name\": \"" + strTooLong
+                + "\", \"position\": 1, \"scope\": \"test\", \"pqs\": true }", ""));
+
+        assertTrue(strMessage.contains("units[0].name"), strMessage);
+        assertTrue(strMessage.contains("at most 37 characters"), strMessage);
+        assertFalse(strMessage.contains("database prefix"), strMessage);
+        // THE LONGEST THAT FITS IS READ, and its database is one PqsSpec takes.
+        SetupDescription setup = SetupDescription.read(fileOf(strSetup("{ \"name\": \""
+                + strFits + "\", \"position\": 1, \"scope\": \"test\", \"pqs\": true }", "")));
+        assertTrue(setup.lstUnit().get(0).flagPqs());
+        assertEquals(com.raposza.labnet.pqs.PqsSpec.N_PREFIX_MAX,
+                SetupPqs.strDatabase(strFits).length());
+        // A UNIT WITHOUT PQS KEEPS A NAME OF ANY LENGTH.
+        setup = SetupDescription.read(fileOf(strSetup(strUnit(strTooLong, 1), "")));
+        assertEquals(strTooLong, setup.lstUnit().get(0).strName());
+    }
+
+
+    @Test
     void aPositionIsHeldOnce() throws IOException {
         String strMessage = strRefusal(strSetup(strUnit("seller", 1) + "," + strUnit("buyer", 1),
                 ""));

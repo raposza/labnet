@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -56,7 +57,14 @@ import com.sun.net.httpserver.HttpServer;
  * terminates no TLS. On loopback, serving assets and JSON, neither is missed;
  * anything needing gRPC dials the participant's own port directly.
  *
+ * EVERY REQUEST ASKS LABNET'S LOGIN FIRST - ticket labnet-8, his decision
+ * of 2026-12-17: "It's always on. It covers everything." {@link WebLogin}
+ * answers its form on every host and refuses a request without a session;
+ * only a CORS preflight, which a browser sends without cookies, is answered
+ * before it. The session cookie is not passed on to what is forwarded to.
+ *
  * Author Claude/bentzn
+ * Login 2026-12-17T07:00:17Z
  */
 public final class LocalNetWeb implements AutoCloseable {
 
@@ -79,13 +87,24 @@ public final class LocalNetWeb implements AutoCloseable {
     public static final String STR_SUFFIX_ROTATED = ".1";
 
     /**
+     * THE HOST A REQUEST CAME FOR, passed on to what it is forwarded to. The
+     * JDK client sets `Host` to the upstream's own address, so without this
+     * an upstream cannot tell which page of which host called it - which is
+     * what {@link SetupControl} compares a request's `Origin` with, ticket
+     * labnet-5. The caller's own header of this name is never passed on.
+     */
+    public static final String STR_HEADER_FORWARDED_HOST = "X-Forwarded-Host";
+
+    /**
      * Hop-by-hop headers, plus the ones the JDK client and server insist on
      * setting themselves. Copying any of these through is either rejected
      * outright or produces a response whose framing contradicts its body.
+     * And `x-forwarded-host`, which this server states itself.
      */
     private static final Set<String> SET_HEADER_SKIP = Set.of("connection", "content-length",
             "host", "keep-alive", "proxy-authenticate", "proxy-authorization",
-            "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "expect");
+            "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "expect",
+            "x-forwarded-host");
 
     private static final Map<String, String> MAP_MIME = mapMime();
 
@@ -101,6 +120,9 @@ public final class LocalNetWeb implements AutoCloseable {
     private static final Pattern PAT_IPV6 = Pattern.compile("[0-9a-fA-F:.]+");
 
     private final String strHost;
+
+    /** LabNet's login; null only where a test serves without one. */
+    private final WebLogin login;
     private final Path dirWebUis;
     private final List<LocalNetUi.Site> lstSite;
     private final Path fileLog;
@@ -121,10 +143,26 @@ public final class LocalNetWeb implements AutoCloseable {
      * @param dirWebUis the bundle's web-uis directory
      * @param lstSite what LocalNetUi built
      * @param fileLog one line per request lands here, or null for no log
+     * @param loginNew LabNet's login, asked for every request
      */
     public LocalNetWeb(String strHost, Path dirWebUis, List<LocalNetUi.Site> lstSite,
+            Path fileLog, WebLogin loginNew) {
+        this(strHost, dirWebUis, lstSite, fileLog, N_BYTES_LOG_MAX,
+                Objects.requireNonNull(loginNew, "LabNet's login"));
+    }
+
+
+    /**
+     * WITHOUT A LOGIN: for the tests of what is not the login.
+     *
+     * @param strHost the interface the pages bind to
+     * @param dirWebUis the bundle's web-uis directory
+     * @param lstSite what LocalNetUi built
+     * @param fileLog one line per request lands here, or null for no log
+     */
+    LocalNetWeb(String strHost, Path dirWebUis, List<LocalNetUi.Site> lstSite,
             Path fileLog) {
-        this(strHost, dirWebUis, lstSite, fileLog, N_BYTES_LOG_MAX);
+        this(strHost, dirWebUis, lstSite, fileLog, N_BYTES_LOG_MAX, null);
     }
 
 
@@ -137,6 +175,21 @@ public final class LocalNetWeb implements AutoCloseable {
      */
     LocalNetWeb(String strHost, Path dirWebUis, List<LocalNetUi.Site> lstSite, Path fileLog,
             long nBytesLogMaxNew) {
+        this(strHost, dirWebUis, lstSite, fileLog, nBytesLogMaxNew, null);
+    }
+
+
+    /**
+     * @param strHost the interface the pages bind to
+     * @param dirWebUis the bundle's web-uis directory
+     * @param lstSite what LocalNetUi built
+     * @param fileLog one line per request lands here, or null for no log
+     * @param nBytesLogMaxNew where the log rotates
+     * @param loginNew LabNet's login, or null for none
+     */
+    LocalNetWeb(String strHost, Path dirWebUis, List<LocalNetUi.Site> lstSite, Path fileLog,
+            long nBytesLogMaxNew, WebLogin loginNew) {
+        this.login = loginNew;
         this.nBytesLogMax = nBytesLogMaxNew;
         this.strHost = strHost;
         this.dirWebUis = dirWebUis.toAbsolutePath().normalize();
@@ -322,8 +375,11 @@ public final class LocalNetWeb implements AutoCloseable {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(strHostDial(strHost), nPort), 2000);
             socket.setSoTimeout(10000);
+            // SIGNED IN AS THE STACK ITSELF: the check measures the page, not
+            // the form in front of it.
             byte[] arrReq = ("GET " + strPath + " HTTP/1.1\r\nHost: " + strName
-                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+                    + "\r\n" + strCookieCheck() + "Connection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8);
             OutputStream stream = socket.getOutputStream();
             stream.write(arrReq);
             stream.flush();
@@ -332,6 +388,16 @@ public final class LocalNetWeb implements AutoCloseable {
         catch (IOException ex) {
             return new Reply(0, 0, "UNREACHABLE " + ex.getClass().getSimpleName());
         }
+    }
+
+
+    /**
+     * @return the header line the stack's own checks sign in with, or
+     *         nothing without a login
+     */
+    String strCookieCheck() {
+        return login == null ? ""
+                : "Cookie: " + WebLogin.STR_COOKIE + "=" + login.strSessionInternal() + "\r\n";
     }
 
 
@@ -560,6 +626,16 @@ public final class LocalNetWeb implements AutoCloseable {
                 exchange.sendResponseHeaders(204, -1);
                 return;
             }
+            if (login != null && login.isPath(strPath)) {
+                strKind = "login";
+                login.handle(exchange);
+                return;
+            }
+            if (login != null && !login.isSignedIn(exchange.getRequestHeaders())) {
+                strKind = "refused, not signed in";
+                login.refuse(exchange);
+                return;
+            }
 
             if (vhost.strConfigJs() != null && "/config.js".equals(strPath)) {
                 strKind = "config";
@@ -760,10 +836,24 @@ public final class LocalNetWeb implements AutoCloseable {
         HttpRequest.Builder bld = HttpRequest.newBuilder(uriUp)
                 .method(exchange.getRequestMethod(), publisher);
         for (Map.Entry<String, List<String>> entry : exchange.getRequestHeaders().entrySet()) {
-            if (SET_HEADER_SKIP.contains(entry.getKey().toLowerCase(Locale.ROOT)))
+            String strKey = entry.getKey().toLowerCase(Locale.ROOT);
+            if (SET_HEADER_SKIP.contains(strKey))
                 continue;
             for (String strValue : entry.getValue()) {
-                bld.header(entry.getKey(), strValue);
+                // LABNET'S SESSION IS LABNET'S: not passed on.
+                String strSent = "cookie".equals(strKey) ? WebLogin.strCookieWithout(strValue)
+                        : strValue;
+                if (!strSent.isEmpty())
+                    bld.header(entry.getKey(), strSent);
+            }
+        }
+        String strHostAsked = exchange.getRequestHeaders().getFirst("Host");
+        if (strHostAsked != null && !strHostAsked.isBlank()) {
+            try {
+                bld.header(STR_HEADER_FORWARDED_HOST, strHostAsked.trim());
+            }
+            catch (IllegalArgumentException ex) {
+                // a Host the client refuses as a header value is not passed on
             }
         }
 

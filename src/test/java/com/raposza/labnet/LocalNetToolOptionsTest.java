@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 
 /**
- * Loopback is never proxied for the two LocalNetND namespaces - `todo.md` W-14,
+ * Loopback is never proxied for the two LabNet namespaces - `todo.md` W-14,
  * measured 2026-10-13: a guest's `JAVA_TOOL_OPTIONS` named a proxy and no
  * bypass, and every validator's call to scan at `127.0.0.1` went to it.
  *

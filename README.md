@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Author Claude/bentzn -->
 <!-- Generated 2026-12-13T17:30:20Z -->
-<!-- Updated 2026-12-16T15:03:00Z for 0.5.0 -->
+<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, 2026-12-17T07:05:13Z for 0.5.1 -->
 # raposza-labnet
 
 LabNet runs Digital Asset's Splice LocalNet topology natively, without
@@ -18,13 +18,21 @@ for everything web, and a control page.
 It is for a workstation, or for a server on a private network. It is insecure
 by design and must never face the Internet: `SECURITY.md`.
 
+**Every page LabNet serves asks for LabNet's login.** The user and the
+password are `login.user` and `login.password` in an install's
+`labnet.properties`, or in `~/.raposza/labnet/login.properties` when LabNet is
+started without an install. The first start that finds no password makes
+one, writes it there and prints where. A program signs in by POSTing
+`user` and `password` to `/_labnet/login` and keeps the cookie
+`labnet_session`.
+
 ## Use
 
 ```xml
 <dependency>
     <groupId>com.raposza</groupId>
     <artifactId>raposza-labnet</artifactId>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
 </dependency>
 ```
 
@@ -59,7 +67,9 @@ users, optionally its PQS, any number of app servers and a web front. A DAR,
 a jar or a web front is a path, or a Maven coordinate
 `<group>:<artifact>:<version>` that LabNet fetches from the repository named
 in `~/.raposza/labnet/maven.properties` (`url`, `user`, `password`) before
-anything starts.
+anything starts. With a `user`, the `url` is https - or http on this machine
+itself: a login is not sent over http to another machine, and the setup is
+refused.
 
 One command brings up, in order: the setup's identity provider (Raposza OIDC,
 when the file names it), the network with one participant per unit, each
@@ -71,12 +81,21 @@ them, and `labnet.<domain>` for the control page.
 **The control page** shows what runs and its logs, starts, stops and restarts
 one app on its own, and takes, resets to and deletes snapshots. It is a
 client of an HTTP interface with stable names (`/api/setup`, `/api/apps`,
-`/api/nodes`, `/api/snapshots`); the same verbs are read from the standard
-input while the setup is up.
+`/api/nodes`, `/api/snapshots`, `/api/fresh`, `/api/init`); the same verbs
+are read from the standard input while the setup is up.
 
 **A snapshot** is a copy of the stopped PostgreSQL cluster. Taking one, or
 resetting to one, stops the apps and the network, copies, and starts them
 again; the entry point, the control page and the identity provider stay up.
+
+**Reset to fresh** deletes the cluster the same way and founds a new network
+on the same units, DARs and users. **An init file**, `<setup>.init.json`,
+holds parties, users and a few first contracts, each party named by its hint
+and never by its id; it is loaded once into a fresh network, from the
+control page or with `load <file>`, and each step is sent by the user it
+names, as that user. `reset fresh` and `export <file>` are the other two
+commands; an export writes the running network's parties and users as an
+init file, without contracts.
 
 **A secret** is never in the description file: the file names a reference,
 and the secret is read from `~/.raposza/labnet/secrets/<setup>.properties`
@@ -115,9 +134,16 @@ the file is not there the start writes it with the defaults and says where:
 | --- | --- | --- |
 | `web.domain` | the description file's | the domain every page's host name ends in |
 | `web.bind` | `127.0.0.1` | the address the pages listen on; `0.0.0.0` for the other machines of the network |
+| `web.public.scheme` | `http` | how a browser reaches the pages; `https` behind a reverse proxy that terminates TLS |
+| `web.public.port` | the entry point's | the port a browser reaches the pages on; `443` behind such a proxy |
+| `login.user` | `labnet` | LabNet's login |
+| `login.password` | made at the first start | LabNet's login |
 | `port.first` | 30010 | the node block: participants, identity provider, apps |
 | `port.ui.first` | 31000 | the web block; the entry point is this + 230 |
 | `port.postgres` | 32101 | the embedded PostgreSQL |
+
+The nodes' own ports - the participants' Ledger APIs among them - listen on
+`127.0.0.1` whatever `web.bind` says.
 
 The same bundle is unpacked as many times as wanted. Two installs run on one
 machine at the same time when all three ports differ; keep 300 between two
@@ -133,6 +159,29 @@ service; installing it is root's.
 
 A wildcard DNS record for `*.<web.domain>` takes the browsers of the network
 to the server.
+
+**Behind nginx with https**, the way LabNet is run on a server: LabNet stays
+on `web.bind=127.0.0.1`, the install's settings say `web.public.scheme=https`
+and `web.public.port=443`, and nginx forwards every name under the domain to
+the entry point, with the host the browser asked for and the scheme:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name *.pontes.example;
+    ssl_certificate     /etc/nginx/tls/pontes.example.crt;
+    ssl_certificate_key /etc/nginx/tls/pontes.example.key;
+    location / {
+        proxy_pass http://127.0.0.1:31230;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+    }
+}
+```
+
+`proxy_buffering off` lets a page's live event stream through as it is
+sent.
 
 ## Build
 

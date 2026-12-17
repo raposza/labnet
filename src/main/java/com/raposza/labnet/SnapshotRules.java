@@ -62,7 +62,7 @@ public final class SnapshotRules {
 
 
     /**
-     * What a snapshot of the LocalNetND topology records.
+     * What a snapshot of the LabNet topology records.
      *
      * THE FORM HOLDS NO CantonInstallation THERE - the version box lists Splice
      * bundles as Strings, so `selected()` is always null and the Canton the
@@ -91,7 +91,7 @@ public final class SnapshotRules {
 
     /**
      * The same, as a RUN records it. PQS is empty on this topology - no scribe
-     * runs against a LocalNetND participant - and the row is written anyway so
+     * runs against a LabNet participant - and the row is written anyway so
      * the two topologies' files read alike.
      *
      * @param strBundle the Splice bundle version; never null
@@ -112,7 +112,7 @@ public final class SnapshotRules {
 
     /**
      * WHAT A SETUP'S STORE IS NAMED BY: the setup, and the three things a
-     * LocalNetND cluster belongs to - the Splice bundle, the Canton and the
+     * LabNet cluster belongs to - the Splice bundle, the Canton and the
      * port block. A setup's units are part of its name's meaning: a file
      * that changes its units under the same name founds another network in
      * the same run directory, and {@link #strDisagreement} then refuses the
@@ -139,7 +139,7 @@ public final class SnapshotRules {
 
 
     /**
-     * What a setup's snapshot records: the rows a LocalNetND snapshot has,
+     * What a setup's snapshot records: the rows a LabNet snapshot has,
      * and beside them the setup's name, its participants and which units
      * run PQS - the cluster holds a database per one.
      *
@@ -198,7 +198,7 @@ public final class SnapshotRules {
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_CANTON, "Canton version");
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_EDITION, "edition");
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_PREFIX, "database prefix");
-        // LOCALNETND'S OWN. Absent on both sides of a Sandbox pair, where it
+        // LABNET'S OWN. Absent on both sides of a Sandbox pair, where it
         // reads "" and disagrees with nothing.
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_SPLICE, "Splice bundle");
         // BOTH TOPOLOGIES SINCE D-852. A Sandbox snapshot taken before it

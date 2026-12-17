@@ -34,7 +34,7 @@ import com.raposza.runtime.settings.RaposzaHome;
  *
  * <b>`dir.splice` moves the bundles and nothing else - todo.md A-45.</b> A
  * directory set there is where they are looked for and where a download from
- * the window lands, laid out the same way. LocalNetND's run directory
+ * the window lands, laid out the same way. LabNet's run directory
  * {@link #STR_DIR_RUN} stays under `~/.splice` whatever it says - the
  * operator's answer of 2026-09-27 - so it hangs off {@link #dirRootDefault()}.
  *

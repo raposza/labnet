@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  *
  * WHAT IS REFUSED, each with the place in the file: a `format` other than 2;
  * a key the format does not have, which is nearly always a typing error; a
- * name outside `[a-z][a-z0-9-]*`, and `sv`; a unit's name used twice; an
+ * name outside `[a-z][a-z0-9-]*`, and `sv`; the name of a unit that runs PQS
+ * longer than {@link SetupPqs#N_NAME_UNIT_MAX}; a unit's name used twice; an
  * app's name - an app server's or a standalone app's - used twice in the
  * file; a position outside 1 to 22 or held twice; a web host used twice; an
  * app's `user` that is not one of its unit's users; an app named as one of
@@ -62,7 +63,8 @@ import java.util.regex.Pattern;
  *
  * Author Claude/bentzn
  * Generated 2026-12-15T17:54:31Z, format 2 2026-12-16T06:35:41Z, sections 7
- * and 8 as amended at 09:09 2026-12-16T12:40:29Z
+ * and 8 as amended at 09:09 2026-12-16T12:40:29Z, a PQS unit's longest name
+ * 2026-12-17T06:21:08Z
  *
  * @param file the description file, absolute
  * @param strName the setup's name
@@ -335,6 +337,12 @@ public record SetupDescription(Path file, String strName, String strSplice, Stri
                 throw fail(strAt(strWhere, "pqs"), "true or false is required");
             flagPqs = nodePqs.booleanValue();
         }
+        // ITS PQS DATABASE IS NAMED AFTER IT - ticket labnet-4: refused here,
+        // not when the unit's PQS is prepared on a network that is up.
+        if (flagPqs && strNameUnit.length() > SetupPqs.N_NAME_UNIT_MAX)
+            throw fail(strAt(strWhere, "name"), "at most " + SetupPqs.N_NAME_UNIT_MAX
+                    + " characters for a unit that runs PQS, whose database is named after"
+                    + " it: " + strNameUnit + " has " + strNameUnit.length());
 
         List<Path> lstDar = new ArrayList<>();
         List<String> lstDarText = lstText(node, "dars", strWhere);

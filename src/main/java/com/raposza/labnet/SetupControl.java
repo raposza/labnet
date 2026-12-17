@@ -14,10 +14,12 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +57,16 @@ import java.util.concurrent.Executors;
  *                                       ) start again; `busy` and `last` of
  *                                       ) /api/setup say how it goes and went
  *   POST /api/snapshots/&lt;name&gt;/delete   done when it answers
+ *   POST /api/fresh                 202: reset to fresh - the apps and the
+ *                                   network stop, the cluster is deleted, a
+ *                                   new network is founded; `busy` and
+ *                                   `last` of /api/setup say how it goes
+ *   GET  /api/init                  the running network's parties and users
+ *                                   as an init file, to save
+ *   POST /api/init?name=&lt;file&gt;     202: the body, an init file, is loaded
+ *                                   into the network; 400 when it does not
+ *                                   fit the setup or one was loaded already;
+ *                                   `init` of /api/setup says what was
  *   GET  /                          the control page
  *   GET  /raposza/...               the page's fonts, tokens and logo
  * </pre>
@@ -81,11 +93,19 @@ import java.util.concurrent.Executors;
  * NO LOGIN. LabNet is insecure by design at runtime and never runs on the
  * Internet - `AGENTS.md` section 1, `SUITE.md` B1.
  *
+ * A POST FROM A PAGE OF ANOTHER ORIGIN IS REFUSED, 403 - ticket labnet-5.
+ * The POSTs take no body and no header of their own, so a form or a script
+ * of any page the user's browser has open could send them, and a login in
+ * front of LabNet would not stop it: the browser sends the user's session
+ * along. {@link #isOwnOrigin} says what is taken. A GET is left as it is.
+ *
  * THE JDK'S OWN HTTP SERVER, `com.sun.net.httpserver`: no dependency enters
  * the build for it.
  *
  * Author Claude/bentzn
- * Generated 2026-12-16T08:15:59Z, the nodes and the pages 2026-12-16T13:01:46Z
+ * Generated 2026-12-16T08:15:59Z, the nodes and the pages 2026-12-16T13:01:46Z,
+ * the origin of a POST 2026-12-17T06:21:08Z, reset to fresh and the init file
+ * 2026-12-17T07:43:39Z
  */
 public final class SetupControl {
 
@@ -114,6 +134,16 @@ public final class SetupControl {
     private static final String STR_PATH_API_NODES = "/api/nodes";
 
     private static final String STR_PATH_API_SNAPSHOTS = "/api/snapshots";
+
+    private static final String STR_PATH_API_FRESH = "/api/fresh";
+
+    private static final String STR_PATH_API_INIT = "/api/init";
+
+    /** What an uploaded init file is called when the request does not say. */
+    static final String STR_SOURCE_DEFAULT = "the uploaded file";
+
+    /** The most of a name an uploaded init file is reported under. */
+    private static final int N_SOURCE_MAX = 128;
 
     /** Where the design package's files are answered. */
     private static final String STR_PATH_DESIGN = "/raposza/";
@@ -291,6 +321,44 @@ public final class SetupControl {
          * @throws BusyException while another cycle runs
          */
         String strSnapshot(String strVerb, String strName);
+
+        /**
+         * Started, and this returns at once; `busy` and `last` say how it
+         * goes and went.
+         *
+         * @return what was started, one line
+         * @throws BusyException while something else runs
+         */
+        default String strFresh() {
+            throw new UnsupportedOperationException("this setup is not reset to fresh");
+        }
+
+        /**
+         * Checked, then started, and this returns at once.
+         *
+         * @param strJson an init file's text
+         * @param strSource what it is called
+         * @return what was started, one line
+         * @throws IllegalArgumentException when it does not fit the setup or
+         *         one was loaded already
+         * @throws BusyException while something else runs
+         */
+        default String strLoad(String strJson, String strSource) {
+            throw new UnsupportedOperationException("this setup loads no init file");
+        }
+
+        /**
+         * @return the running network's parties and users as an init file
+         * @throws BusyException while something else runs
+         */
+        default String strExport() {
+            throw new UnsupportedOperationException("this setup exports no init file");
+        }
+
+        /** @return what was loaded into the running network, or null for nothing */
+        default String strInit() {
+            return null;
+        }
     }
 
 
@@ -367,6 +435,11 @@ public final class SetupControl {
         String strMethod = exchange.getRequestMethod();
         String strPath = exchange.getRequestURI().getPath();
         boolean flagGet = "GET".equals(strMethod);
+        if ("POST".equals(strMethod) && !isOwnOrigin(exchange)) {
+            sendError(exchange, 403, "a request that changes something is taken from this"
+                    + " interface's own page, not from a page of another origin");
+            return;
+        }
         if (flagGet && ("/".equals(strPath) || "/index.html".equals(strPath))) {
             send(exchange, 200, "text/html; charset=utf-8", STR_PAGE);
             return;
@@ -403,6 +476,20 @@ public final class SetupControl {
             }
             return;
         }
+        if (STR_PATH_API_FRESH.equals(strPath)) {
+            if (!"POST".equals(strMethod)) {
+                sendError(exchange, 405, strMethod + " is not what " + strPath + " takes");
+                return;
+            }
+            ObjectNode nodeOut = MAPPER.createObjectNode();
+            nodeOut.put("result", target.strFresh());
+            send(exchange, 202, "application/json", nodeOut.toString());
+            return;
+        }
+        if (STR_PATH_API_INIT.equals(strPath)) {
+            routeInit(exchange, strMethod);
+            return;
+        }
         if (flagGet && STR_PATH_API_SNAPSHOTS.equals(strPath)) {
             send(exchange, 200, "application/json", nodeSnapshots().toString());
             return;
@@ -435,6 +522,60 @@ public final class SetupControl {
         else {
             sendError(exchange, 405, strMethod + " is not what " + strPath + " takes");
         }
+    }
+
+
+    /**
+     * @param exchange a request
+     * @return whether it may change something: {@link #isOwnOrigin(String,
+     *         String, String)} on its `Origin`, its `Sec-Fetch-Site` and the
+     *         host it was addressed to - behind the entry point the host the
+     *         entry point was asked for, which it states as
+     *         {@link LocalNetWeb#STR_HEADER_FORWARDED_HOST}, else `Host`
+     */
+    private static boolean isOwnOrigin(HttpExchange exchange) {
+        String strHost = exchange.getRequestHeaders()
+                .getFirst(LocalNetWeb.STR_HEADER_FORWARDED_HOST);
+        if (strHost == null || strHost.isBlank())
+            strHost = exchange.getRequestHeaders().getFirst("Host");
+        return isOwnOrigin(exchange.getRequestHeaders().getFirst("Origin"),
+                exchange.getRequestHeaders().getFirst("Sec-Fetch-Site"), strHost);
+    }
+
+
+    /**
+     * WHAT A BROWSER SAYS ABOUT THE PAGE A REQUEST COMES FROM. A request
+     * with neither header - curl, the Sandbox GUI as a client, a test - is
+     * taken: the check stops a page of another site, it is no login.
+     *
+     * A PAGE CANNOT SET THE FORWARDED HOST ITSELF: a form sends no header of
+     * its own, a script that sets one is asked first by the browser and this
+     * interface answers no such question, and the entry point replaces the
+     * caller's.
+     *
+     * @param strOrigin the request's `Origin`, or null
+     * @param strFetchSite its `Sec-Fetch-Site`, or null
+     * @param strHost the host it was addressed to, with its port when it
+     *        named one, or null
+     * @return false when `Sec-Fetch-Site` is there and is neither
+     *         `same-origin` nor `none`, or `Origin` is there and what follows
+     *         its scheme is not that host
+     */
+    static boolean isOwnOrigin(String strOrigin, String strFetchSite, String strHost) {
+        if (strFetchSite != null && !strFetchSite.isBlank()) {
+            String strSite = strFetchSite.trim().toLowerCase(Locale.ROOT);
+            if (!"same-origin".equals(strSite) && !"none".equals(strSite))
+                return false;
+        }
+        if (strOrigin == null || strOrigin.isBlank())
+            return true;
+        if (strHost == null || strHost.isBlank())
+            return false;
+        String strFrom = strOrigin.trim().toLowerCase(Locale.ROOT);
+        int nScheme = strFrom.indexOf("://");
+        if (nScheme < 0)
+            return false;
+        return strFrom.substring(nScheme + 3).equals(strHost.trim().toLowerCase(Locale.ROOT));
     }
 
 
@@ -512,6 +653,81 @@ public final class SetupControl {
         nodeOut.put("verb", arrPart[1]);
         nodeOut.put("result", strResult);
         send(exchange, flagDelete ? 200 : 202, "application/json", nodeOut.toString());
+    }
+
+
+    /**
+     * @param exchange a request for {@link #STR_PATH_API_INIT}
+     * @param strMethod its method
+     */
+    private void routeInit(HttpExchange exchange, String strMethod) throws IOException {
+        if ("GET".equals(strMethod)) {
+            String strExport = target.strExport();
+            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\""
+                    + target.strName() + SetupInit.STR_SUFFIX + "\"");
+            send(exchange, 200, "application/json", strExport);
+            return;
+        }
+        if (!"POST".equals(strMethod)) {
+            sendError(exchange, 405, strMethod + " is not what " + STR_PATH_API_INIT + " takes");
+            return;
+        }
+        byte[] arrBody;
+        try (InputStream in = exchange.getRequestBody()) {
+            arrBody = in.readNBytes(SetupInit.N_BYTES_MAX + 1);
+        }
+        if (arrBody.length > SetupInit.N_BYTES_MAX) {
+            sendError(exchange, 413, "an init file is at most " + SetupInit.N_BYTES_MAX
+                    + " bytes");
+            return;
+        }
+        String strResult;
+        try {
+            strResult = target.strLoad(new String(arrBody, StandardCharsets.UTF_8),
+                    strSourceOf(exchange.getRequestURI().getRawQuery()));
+        }
+        catch (IllegalArgumentException ex) {
+            sendError(exchange, 400, ex.getMessage());
+            return;
+        }
+        ObjectNode nodeOut = MAPPER.createObjectNode();
+        nodeOut.put("result", strResult);
+        send(exchange, 202, "application/json", nodeOut.toString());
+    }
+
+
+    /**
+     * @param strQueryRaw a request's query, not decoded, or null
+     * @return its `name`, decoded, without control characters and cut to
+     *         {@link #N_SOURCE_MAX}; {@link #STR_SOURCE_DEFAULT} without one
+     */
+    static String strSourceOf(String strQueryRaw) {
+        if (strQueryRaw == null)
+            return STR_SOURCE_DEFAULT;
+        for (String strPair : strQueryRaw.split("&")) {
+            if (!strPair.startsWith("name="))
+                continue;
+            String strName;
+            try {
+                strName = URLDecoder.decode(strPair.substring("name=".length()),
+                        StandardCharsets.UTF_8);
+            }
+            catch (IllegalArgumentException ex) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int idxChar = 0; idxChar < strName.length(); idxChar++) {
+                char chHere = strName.charAt(idxChar);
+                if (chHere >= 0x20 && chHere != 0x7f)
+                    sb.append(chHere);
+            }
+            String strOut = sb.toString().strip();
+            if (strOut.length() > N_SOURCE_MAX)
+                strOut = strOut.substring(0, N_SOURCE_MAX);
+            if (!strOut.isEmpty())
+                return strOut;
+        }
+        return STR_SOURCE_DEFAULT;
     }
 
 
@@ -619,6 +835,11 @@ public final class SetupControl {
             nodeOut.putNull("last");
         else
             nodeOut.put("last", strLast);
+        String strInit = target.strInit();
+        if (strInit == null)
+            nodeOut.putNull("init");
+        else
+            nodeOut.put("init", strInit);
         return nodeOut.toString();
     }
 
@@ -762,7 +983,8 @@ public final class SetupControl {
               border: 1px solid var(--rz-border); border-radius: var(--rz-arc); padding: 3px 10px;
               margin-right: var(--rz-gap-small); }
             #busy { color: var(--rz-accent); font-weight: 600; margin: 0 0 var(--rz-gap) 0; }
-            #snapsaid, #last { color: var(--rz-fg-muted); margin: var(--rz-gap-small) 0 0 0; }
+            #snapsaid, #last, #initsaid, #initstate { color: var(--rz-fg-muted);
+              margin: var(--rz-gap-small) 0 0 0; }
             </style>
             </head>
             <body>
@@ -796,6 +1018,13 @@ public final class SetupControl {
             </table>
             <p id="snapsaid"></p>
             <p id="last"></p>
+            </section>
+            <section class="card">
+            <h2>Fresh network and init file</h2>
+            <p id="initstate"></p>
+            <p><button id="fresh">Reset to fresh</button><a href="/api/init" download>Export init file</a></p>
+            <p><input id="initfile" type="file" accept=".json,application/json"><button id="load">Load init file</button></p>
+            <p id="initsaid"></p>
             </section>
             <section class="card">
             <h2>Pages</h2>
@@ -855,6 +1084,23 @@ public final class SetupControl {
             }
             document.getElementById('snapsave').onclick =
                 () => snap(document.getElementById('snapname').value.trim(), 'save');
+            document.getElementById('fresh').onclick = async () => {
+              if (!confirm('Reset to fresh? The apps and the network stop, the ledger is deleted and a new network'
+                  + ' is founded on the same units, DARs and users; what the ledger holds now is lost.')) return;
+              const res = await fetch('/api/fresh', { method: 'POST' });
+              const body = await res.json();
+              document.getElementById('initsaid').textContent = body.result || body.error;
+              draw();
+            };
+            document.getElementById('load').onclick = async () => {
+              const file = document.getElementById('initfile').files[0];
+              if (!file) return;
+              const res = await fetch('/api/init?name=' + encodeURIComponent(file.name),
+                  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await file.text() });
+              const body = await res.json();
+              document.getElementById('initsaid').textContent = body.result || body.error;
+              draw();
+            };
             async function showLog() {
               if (!logOf) return;
               const res = await fetch('/api/' + logKind + '/' + encodeURIComponent(logOf) + '/log?lines=300');
@@ -867,6 +1113,10 @@ public final class SetupControl {
               const setup = await (await fetch('/api/setup')).json();
               const busyNow = !!setup.busy;
               document.getElementById('snapsave').disabled = busyNow;
+              document.getElementById('fresh').disabled = busyNow;
+              document.getElementById('load').disabled = busyNow;
+              document.getElementById('initstate').textContent = setup.init
+                  ? 'Init file: ' + setup.init : 'No init file loaded into this network';
               document.getElementById('title').textContent = 'LabNet - ' + setup.name;
               document.getElementById('about').textContent = 'Splice ' + setup.splice
                   + ' - participants: ' + setup.participants.join(', ')

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Author Claude/bentzn -->
 <!-- Generated 2026-12-13T17:30:20Z -->
-<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, the control interface 2026-12-16T19:50:24Z -->
+<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, the control interface 2026-12-16T19:50:24Z, the origin of a POST and the Maven login 2026-12-17T06:21:08Z, where the nodes listen 2026-12-17T06:26:29Z, LabNet's login and the public address 2026-12-17T07:05:13Z, reviewed for 0.5.1 2026-12-17T11:19:52Z -->
 # Security
 
 ## Reporting a vulnerability
@@ -37,12 +37,13 @@ fix arrives as a new version.
 
 ## When this was last reviewed
 
-**Reviewed 2026-12-16 for 0.5.0**, against the tree as it stands: what a
-setup adds to the network - the identity provider, the apps, the files
-fetched by coordinate, the secrets, PQS, the control interface, the
-snapshots, the server bundle and an install's settings file. The review
-before it was 2026-12-13 for 0.4.0, the first of LabNet as an artifact of its
-own.
+**Reviewed 2026-12-17 for 0.5.1**, against the tree as it stands: LabNet's
+login on every page it serves, the public address behind a reverse proxy,
+the nodes bound to `127.0.0.1`, the origin check of the control interface,
+the Maven login only over https or to this machine, reset to fresh and the
+init file. The review before it was 2026-12-16 for 0.5.0, what a setup adds
+to the network; the one before that 2026-12-13 for 0.4.0, the first of
+LabNet as an artifact of its own.
 
 ## The short statement of the model
 
@@ -72,21 +73,24 @@ the account that starts it and adds no boundary of its own. What it does:
   caller may put a directory of classes first on both programs' classpaths
   (`LocalNetRunner.useDataSource`); whoever can write it chooses code that
   runs inside them.
-* **Its nodes listen where the Splice bundle's configuration says.** LabNet
-  moves their ports - 30010 upwards, ten a participant, the shared nodes
-  above - and does not set their bind address; where they listen was NOT
-  established here. The one exception is the sequencer's BFT peer endpoint,
-  which the bundle states on `0.0.0.0`: on LabNet's own numbering it is bound
-  to `127.0.0.1`, on the first port + 8.
-* **It serves the bundle's web UIs and forwards to the nodes, with no
-  authentication of its own.** One port per participant from 31000 upwards,
+* **Its nodes listen on `127.0.0.1`.** The Splice bundle's configuration
+  states `0.0.0.0` for every port of its Canton and Splice nodes. On LabNet's
+  own numbering - 30010 upwards, ten a participant, the shared nodes above -
+  LabNet binds each to `127.0.0.1` instead: every participant's Ledger API,
+  admin API, JSON Ledger API and two health ports, each sequencer's public
+  API, admin API and health port, each mediator's admin API and health port,
+  the sequencer's BFT peer endpoint on the first port + 8, and the validator,
+  scan and SV app APIs. On the bundle's own numbering, which the Windows
+  runner binds, they listen where the bundle says: on every interface.
+* **It serves the bundle's web UIs and forwards to the nodes, behind
+  LabNet's login.** One port per participant from 31000 upwards,
   bound to `127.0.0.1` unless the caller names another address with
   `--web-bind` or `LocalNetRunner.useWebHosting` - `0.0.0.0` binds every
   interface. Behind those ports it forwards to the validator, scan and SV app
   APIs and to each participant's JSON Ledger API, answering the JSON API hosts
   with `Access-Control-Allow-Origin: *`. **Bound to an address another machine
-  reaches, all of that is reachable from that machine**, as authenticated as
-  the APIs themselves and no more: that is the private-network case, and the
+  reaches, all of that is reachable from that machine to whoever has the
+  login**, and then as authenticated as the APIs themselves and no more: that is the private-network case, and the
   reason LabNet must not face the Internet. `--web-domain` changes only the
   names the pages are served under, `.localhost` by default.
 * **Its tokens are signed with a published secret and never expire.** By
@@ -113,7 +117,10 @@ the account that starts it and adds no boundary of its own. What it does:
 * **It fetches what a description file names by Maven coordinate**, over
   HTTP(S) from the one repository `labnet/maven.properties` of the Raposza
   home names, with that file's login as HTTP Basic and no redirect followed,
-  into `labnet/repository` there. Nothing fetched is checked against a
+  into `labnet/repository` there. The login is sent only over https, or over
+  http to this machine itself (`localhost`, `127.0.0.0/8`, `[::1]`): a
+  `user` with any other address refuses the setup before a request is sent.
+  A repository without a `user` is fetched over http as it is. Nothing fetched is checked against a
   checksum or a signature: a release that is there is not fetched again, and
   whoever controls that repository chooses what runs. A web front's zip is
   unpacked beside its place; an entry that would leave that directory refuses
@@ -122,18 +129,49 @@ the account that starts it and adds no boundary of its own. What it does:
   `labnet/secrets/<setup>.properties` of the Raposza home, and handed to the
   app in its environment, never on its command line. A client secret for
   each app server is made at every start and handed over the same way.
-* **The control interface has no login.** It listens on `127.0.0.1`, the web
-  block's first port + 231, and is forwarded by the entry point as
-  `labnet.<domain>`. Whoever reaches the entry point can read the end of
-  every app's log, start, stop and restart any app, take and delete
-  snapshots, and RESET THE SETUP TO A SNAPSHOT, which stops the network and
-  replaces its database. Bound to an address another machine reaches, that
-  is every machine of that network. It checks no origin: a page open in a
-  browser that reaches the entry point can make the same calls. The page
+* **The control interface is behind LabNet's login.** It listens on
+  `127.0.0.1`, the web block's first port + 231, and is forwarded by the
+  entry point as `labnet.<domain>`, where the login is asked for. Whoever has
+  the login and reaches the entry point can read the end of every app's log,
+  read the network's parties and users as an init file (`GET /api/init`),
+  start, stop and restart any app, take and delete snapshots, RESET THE
+  SETUP TO A SNAPSHOT, which stops the network and replaces its database,
+  RESET IT TO FRESH, which deletes its database, and load an init file into
+  a fresh network, whose steps are sent as the users the file names, with a
+  token minted for each as the bundle's own are. Its
+  own port asks for no login: a program on this machine reaches it. A request that changes something - every
+  POST - is refused when it comes from a page of another origin: when its
+  `Origin` does not name the host it was sent to, which behind the entry
+  point is the host the entry point was asked for, or its `Sec-Fetch-Site`
+  is neither `same-origin` nor `none`. A request with neither header is
+  taken, and so is every GET: that stops a page of another site open in the
+  user's browser, not a person or a program that reaches the entry point.
+  The entry point states the host it was asked for as `X-Forwarded-Host` to
+  everything it forwards to, and never passes on the caller's. The page
   loads its fonts, colours and
   logo from the same server, out of the Raposza Design jar, and nothing from
   another host; it answers only names that end as a font, a style sheet, an
   image or a text file of that jar.
+* **Every page LabNet serves asks for LabNet's login**, on every port it
+  serves - the entry point and each participant's own page port: one user
+  and one password, `login.user` and `login.password` of an install's
+  `labnet.properties`, or of `labnet/login.properties` in the Raposza home
+  when there is no install. When the file has no password, a start makes one
+  of 24 random bytes, writes it there in clear, makes the file owner-only
+  where the file system has POSIX permissions, and says where. A sign-in is
+  the form `/_labnet/login` on any host; it sets the cookie
+  `labnet_session`, HttpOnly, SameSite=Strict, `Secure` when the request
+  carries `X-Forwarded-Proto: https`, and for the whole web domain when it
+  is not `localhost`. The sessions are in memory and end with the process,
+  with `/_labnet/logout`, or all at once at 10000. A wrong user or password
+  is answered after a second. Without a session a page a browser opens is
+  sent to the form; any other request is answered 401; a CORS preflight is
+  answered without one. The cookie is not passed on to what a page
+  forwards to. What listens on `127.0.0.1` alone - the nodes, the control
+  interface's own port, the apps - asks for no login. LabNet itself speaks
+  plain HTTP: on a network it is put behind a reverse proxy that
+  terminates TLS, and every address a browser is given then uses that
+  proxy's scheme and port (`web.public.scheme`, `web.public.port`).
 * **One entry point forwards everything web**, the web block's first port +
   230: each unit's front and what it forwards to its app servers, each
   standalone app's pages, Splice's own pages and the JSON Ledger API hosts,
@@ -153,7 +191,7 @@ the account that starts it and adds no boundary of its own. What it does:
 * **An install's settings file is read at every start and written once**:
   `labnet.properties`, with the defaults, when `--install` names a file that
   is not there. `web.bind` in it decides who reaches the pages, the control
-  interface among them.
+  interface among them; it also holds LabNet's login, the password in clear.
 * **It writes in clear, with the umask's permissions,** into the run
   directory, `~/.splice/native-localnet` by default: the PostgreSQL cluster,
   the staged configuration with the HS256 secret, each process's log and

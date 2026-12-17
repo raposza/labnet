@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
  * gate starts a stack.
  *
  * Author Claude/bentzn
- * Generated 2026-12-16T13:18:42Z
+ * Generated 2026-12-16T13:18:42Z, the longest unit name 2026-12-17T06:21:08Z
  */
 public final class SetupPqs {
 
@@ -59,6 +59,15 @@ public final class SetupPqs {
 
     /** A unit's PQS database: this, then the unit's name with underscores. */
     public static final String STR_PREFIX_DATABASE = "pqs_";
+
+    /**
+     * The most characters the name of a unit that runs PQS may have: what
+     * {@link PqsSpec#N_PREFIX_MAX} leaves after {@link #STR_PREFIX_DATABASE}.
+     * {@link SetupDescription} refuses a longer one where the file is read -
+     * ticket labnet-4.
+     */
+    public static final int N_NAME_UNIT_MAX =
+            PqsSpec.N_PREFIX_MAX - STR_PREFIX_DATABASE.length();
 
     /** Canton's own user, on every participant; what scribe speaks as. */
     public static final String STR_USER_LEDGER = "participant_admin";

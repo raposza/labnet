@@ -2,8 +2,52 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Author Claude/bentzn -->
 <!-- Generated 2026-12-13T17:30:20Z -->
-<!-- Updated 2026-12-16T15:03:00Z for 0.5.0 -->
+<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, 2026-12-17T06:26:29Z for 0.5.1 -->
 # Changelog
+
+## 0.5.1 - 2026-12-17
+
+Tightenings after a security assessment of 0.5.0, LabNet's login, an
+install behind a reverse proxy with https, and reset to fresh with the init
+file.
+
+- **Reset to fresh and the init file**: the control page and the commands
+  `reset fresh`, `load <file>` and `export <file>`. A reset to fresh deletes
+  the cluster and founds a new network on the same units, DARs and users. An
+  init file, format 1, names parties, users and first contracts; it loads
+  once into a fresh network, each step sent as the user it names. An export
+  writes the running network's parties and users as one, without contracts.
+
+- **Every page LabNet serves asks for LabNet's login**: the entry point with
+  the control page, the units' fronts and Splice's pages, and each
+  participant's own page port. A form, `/_labnet/login`, and a session
+  cookie; the user and the password are in the install's
+  `labnet.properties`, or in `labnet/login.properties` of the Raposza home,
+  written with a new password at the first start that finds none. The
+  public constructor of `LocalNetWeb` takes the login.
+- **Behind a reverse proxy with https**: `web.public.scheme` and
+  `web.public.port` in the install's settings make every address a browser
+  is given - a page's link, Splice's `config.js`, a sign-in's return
+  address registered at the identity provider - the proxy's.
+
+- **The nodes listen on `127.0.0.1`.** Up to 0.5.0 every port of the Canton
+  and Splice nodes listened on every network interface, as the Splice bundle
+  states them, so on a server the other machines of the network reached the
+  participants' Ledger APIs directly, whatever `web.bind` said. On LabNet's
+  own numbering each is now bound to `127.0.0.1`. The bundle's own numbering,
+  which the Windows runner binds, is unchanged.
+- **The control interface refuses a POST from a page of another origin**,
+  with 403: a page of another site, open in a browser that reaches LabNet,
+  could start and stop a setup's apps and reset it to a snapshot. A request
+  without `Origin` and `Sec-Fetch-Site` is taken as before, and so is every
+  GET. The entry point now states the host it was asked for as
+  `X-Forwarded-Host` to everything it forwards to.
+- **A Maven login is only sent over https**, or over http to this machine
+  itself. A `user` in `maven.properties` with any other `url` refuses the
+  setup before a request is sent.
+- **A unit that runs PQS has a name of at most 37 characters**, refused
+  where the description file is read. A longer one was refused after the
+  network was up, with a message about a database prefix.
 
 ## 0.5.0 - 2026-12-16
 

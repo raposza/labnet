@@ -236,7 +236,7 @@ public final class LocalNetSpec {
 
     /**
      * WHERE PQS WRITES, on this same cluster - his instruction of 2026-09-22
-     * that the Sandbox's LocalNetND run a PQS against the app-provider ledger.
+     * that the Sandbox's LabNet run a PQS against the app-provider ledger.
      *
      * It is named here so `startPostgres` ensures it with the rest. NOTHING IN
      * THIS MODULE STARTS SCRIBE and nothing here can: `ScribeProcess` sits in

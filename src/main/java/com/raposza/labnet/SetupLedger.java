@@ -40,6 +40,25 @@ import java.util.List;
  *                                       `primaryParty` is read from it
  * </pre>
  *
+ * AND FOR THE INIT FILE ({@link SetupInit}), as the JSON Ledger API
+ * reference states them, read 2026-12-17 (docs.canton.network,
+ * `json-api-reference`), the submission as Tech's `PharmaLedger` measured
+ * it on 2026-09-22:
+ *
+ * <pre>
+ *   GET  /v2/parties?pageToken=        {"partyDetails": [{"party", "isLocal"}], "nextPageToken"}
+ *   GET  /v2/users?pageToken=          {"users": [{"id", "primaryParty"}], "nextPageToken"}
+ *   GET  /v2/users/&lt;id&gt;/rights          {"rights": [{"kind": {"CanActAs": {"value": {"party"}}}}]}
+ *   POST /v2/commands/submit-and-wait-for-transaction
+ *        {"commands": {"commandId", "userId", "actAs", "readAs", "commands": [...]}}
+ *        answers {"transaction": {"events": [{"CreatedEvent": {"contractId", "templateId"}}]}}
+ * </pre>
+ *
+ * A STEP IS SUBMITTED WITH A TOKEN OF ITS OWN USER, {@link #ofBundleAs}:
+ * minted as the bundle's own is, the user as its subject. The user's rights
+ * are what the participant checks; no user acts as any party by an admin's
+ * right. NOT MEASURED on Canton 3.8.1.
+ *
  * AN APP SERVER'S OWN USER, format 2, section 8, is a second user on a
  * party that exists: {@link #strPartyOf} and {@link #createUserOn}.
  *
@@ -53,7 +72,7 @@ import java.util.List;
  *
  * Author Claude/bentzn
  * Generated 2026-12-16T06:22:34Z, a user on an existing party
- * 2026-12-16T12:40:29Z
+ * 2026-12-16T12:40:29Z, the init file 2026-12-17T07:43:39Z
  */
 public final class SetupLedger {
 
@@ -62,6 +81,14 @@ public final class SetupLedger {
     public static final String STR_PATH_PARTIES = "/v2/parties";
 
     public static final String STR_PATH_USERS = "/v2/users";
+
+    public static final String STR_PATH_SUBMIT = "/v2/commands/submit-and-wait-for-transaction";
+
+    /** A right's kind: to act as a party. */
+    public static final String STR_RIGHT_ACT = "CanActAs";
+
+    /** A right's kind: to read as a party. */
+    public static final String STR_RIGHT_READ = "CanReadAs";
 
     private static final Duration TIMEOUT_CONNECT = Duration.ofSeconds(10);
 
@@ -73,6 +100,9 @@ public final class SetupLedger {
 
     private static final int N_CHARS_ERROR = 400;
 
+    /** Pages of a listing read before it is taken as endless. */
+    private static final int N_PAGES_MAX = 1000;
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final HttpClient client = HttpClient.newBuilder()
@@ -81,6 +111,16 @@ public final class SetupLedger {
     private final String strBase;
 
     private final String strToken;
+
+
+    /**
+     * A contract a transaction created.
+     *
+     * @param strContractId its id
+     * @param strTemplateId its template, `packageid:Module:Entity`
+     */
+    public record Created(String strContractId, String strTemplateId) {
+    }
 
 
     /**
@@ -100,8 +140,19 @@ public final class SetupLedger {
      * @return that participant, asked as the bundle's own admin user
      */
     public static SetupLedger ofBundle(int nPortJson) {
+        return ofBundleAs(nPortJson, LocalNetToken.STR_SUBJECT_LEDGER);
+    }
+
+
+    /**
+     * @param nPortJson a participant's JSON Ledger API port
+     * @param strUser a user of that participant
+     * @return that participant, asked as that user, with a token minted as
+     *         the bundle's own is
+     */
+    public static SetupLedger ofBundleAs(int nPortJson, String strUser) {
         return new SetupLedger("http://" + LocalNetRunner.STR_HOST + ":" + nPortJson,
-                LocalNetToken.mint(LocalNetToken.STR_SUBJECT_LEDGER, LocalNetToken.STR_AUDIENCE));
+                LocalNetToken.mint(strUser, LocalNetToken.STR_AUDIENCE));
     }
 
 
@@ -218,6 +269,102 @@ public final class SetupLedger {
 
 
     /**
+     * A user of the init file: its primary party and exactly the rights it
+     * states. Refused by the participant when the user exists.
+     *
+     * @param strUser the user's id
+     * @param strParty its primary party
+     * @param lstActAs the parties it may act as
+     * @param lstReadAs the parties it may read as
+     * @throws IOException when the participant refuses
+     * @throws InterruptedException when interrupted
+     */
+    public void createUser(String strUser, String strParty, List<String> lstActAs,
+            List<String> lstReadAs) throws IOException, InterruptedException {
+        strSend("POST", STR_PATH_USERS, strBodyUser(strUser, strParty, lstActAs, lstReadAs)
+                .getBytes(StandardCharsets.UTF_8), "application/json", TIMEOUT_CALL);
+    }
+
+
+    /**
+     * A party of the init file, allocated by its hint. Refused by the
+     * participant when it has a party of that hint already.
+     *
+     * @param strHint the hint
+     * @return the party's id
+     * @throws IOException when the participant refuses
+     * @throws InterruptedException when interrupted
+     */
+    public String strAllocateParty(String strHint) throws IOException, InterruptedException {
+        String strOut = strSend("POST", STR_PATH_PARTIES, strBodyParty(strHint)
+                .getBytes(StandardCharsets.UTF_8), "application/json", TIMEOUT_CALL);
+        List<String> lstParty = lstPartyIn(strOut, strHint);
+        if (lstParty.size() != 1)
+            throw new IOException("no party in the allocation response: " + strShort(strOut));
+        return lstParty.get(0);
+    }
+
+
+    /**
+     * @return every party the participant hosts itself, each once, in the
+     *         participant's order
+     * @throws IOException when the participant refuses
+     * @throws InterruptedException when interrupted
+     */
+    public List<String> lstPartyLocal() throws IOException, InterruptedException {
+        return lstPartyLocalIn(lstPaged(STR_PATH_PARTIES, "partyDetails"));
+    }
+
+
+    /**
+     * @return every user of the participant, as `GET /v2/users` gives each
+     * @throws IOException when the participant refuses
+     * @throws InterruptedException when interrupted
+     */
+    public List<JsonNode> lstUserAll() throws IOException, InterruptedException {
+        return lstPaged(STR_PATH_USERS, "users");
+    }
+
+
+    /**
+     * @param strUser a user's id
+     * @return its rights, each as `{"kind": {...}}`
+     * @throws IOException when the participant refuses
+     * @throws InterruptedException when interrupted
+     */
+    public List<JsonNode> lstRight(String strUser) throws IOException, InterruptedException {
+        JsonNode nodeRoot = MAPPER.readTree(strSend("GET", STR_PATH_USERS + "/"
+                + URLEncoder.encode(strUser, StandardCharsets.UTF_8) + "/rights", null, null,
+                TIMEOUT_CALL));
+        List<JsonNode> lstOut = new ArrayList<>();
+        for (JsonNode nodeRight : nodeRoot.path("rights")) {
+            lstOut.add(nodeRight);
+        }
+        return lstOut;
+    }
+
+
+    /**
+     * One command, submitted and waited for. This object's token must be
+     * the user's own - {@link #ofBundleAs}.
+     *
+     * @param strUser the submitting user
+     * @param lstActAs the parties it acts as
+     * @param nodeCommand one `CreateCommand` or `ExerciseCommand`
+     * @return the contracts the transaction created
+     * @throws IOException when the participant refuses
+     * @throws InterruptedException when interrupted
+     */
+    public List<Created> lstSubmit(String strUser, List<String> lstActAs, JsonNode nodeCommand)
+            throws IOException, InterruptedException {
+        String strId = "labnet-init-" + Long.toString(System.nanoTime(), 36);
+        return lstCreatedIn(strSend("POST", STR_PATH_SUBMIT,
+                strBodySubmit(strId, strUser, lstActAs, nodeCommand)
+                        .getBytes(StandardCharsets.UTF_8), "application/json", TIMEOUT_CALL));
+    }
+
+
+    /**
      * @param strJson what `GET /v2/users/<id>` answered
      * @return the `primaryParty` it carries, or null for none or a blank
      */
@@ -229,19 +376,29 @@ public final class SetupLedger {
 
 
     /**
+     * @param lstDetails `partyDetails` entries
+     * @return the parties of those with `isLocal` true, each once
+     */
+    static List<String> lstPartyLocalIn(List<JsonNode> lstDetails) {
+        List<String> lstOut = new ArrayList<>();
+        for (JsonNode nodeDetails : lstDetails) {
+            String strParty = nodeDetails.path("party").asText("");
+            if (nodeDetails.path("isLocal").asBoolean(false) && !strParty.isEmpty()
+                    && !lstOut.contains(strParty))
+                lstOut.add(strParty);
+        }
+        return lstOut;
+    }
+
+
+    /**
      * @param strHint the party hint
      * @return the party id: allocated now, or the one party the participant
      *         already lists under that hint
      */
     private String strAllocate(String strHint) throws IOException, InterruptedException {
         try {
-            String strOut = strSend("POST", STR_PATH_PARTIES, strBodyParty(strHint)
-                    .getBytes(StandardCharsets.UTF_8), "application/json", TIMEOUT_CALL);
-            List<String> lstParty = lstPartyIn(strOut, strHint);
-            if (lstParty.size() != 1)
-                throw new IOException("no party in the allocation response: "
-                        + strShort(strOut));
-            return lstParty.get(0);
+            return strAllocateParty(strHint);
         }
         catch (IOException ex) {
             List<String> lstParty = lstPartyIn(
@@ -273,16 +430,104 @@ public final class SetupLedger {
      * @return the body `POST /v2/users` takes
      */
     static String strBodyUser(String strUser, String strParty) {
+        return strBodyUser(strUser, strParty, List.of(strParty), List.of(strParty));
+    }
+
+
+    /**
+     * @param strUser the user's id
+     * @param strParty its primary party
+     * @param lstActAs the parties it may act as
+     * @param lstReadAs the parties it may read as
+     * @return the body `POST /v2/users` takes: the act rights, then the read
+     *         rights
+     */
+    static String strBodyUser(String strUser, String strParty, List<String> lstActAs,
+            List<String> lstReadAs) {
         ObjectNode nodeRoot = MAPPER.createObjectNode();
         ObjectNode nodeUser = nodeRoot.putObject("user");
         nodeUser.put("id", strUser);
         nodeUser.put("primaryParty", strParty);
         ArrayNode nodeRights = nodeRoot.putArray("rights");
-        for (String strKind : List.of("CanActAs", "CanReadAs")) {
-            nodeRights.addObject().putObject("kind").putObject(strKind).putObject("value")
-                    .put("party", strParty);
+        for (String strActAs : lstActAs) {
+            nodeRights.addObject().putObject("kind").putObject(STR_RIGHT_ACT)
+                    .putObject("value").put("party", strActAs);
+        }
+        for (String strReadAs : lstReadAs) {
+            nodeRights.addObject().putObject("kind").putObject(STR_RIGHT_READ)
+                    .putObject("value").put("party", strReadAs);
         }
         return nodeRoot.toString();
+    }
+
+
+    /**
+     * @param strCommandId the command's id
+     * @param strUser the submitting user, as the token names it
+     * @param lstActAs the parties it acts as
+     * @param nodeCommand one command
+     * @return the body `POST /v2/commands/submit-and-wait-for-transaction` takes
+     */
+    static String strBodySubmit(String strCommandId, String strUser, List<String> lstActAs,
+            JsonNode nodeCommand) {
+        ObjectNode nodeRoot = MAPPER.createObjectNode();
+        ObjectNode nodeCommands = nodeRoot.putObject("commands");
+        nodeCommands.put("commandId", strCommandId);
+        nodeCommands.put("userId", strUser);
+        ArrayNode nodeActAs = nodeCommands.putArray("actAs");
+        for (String strParty : lstActAs) {
+            nodeActAs.add(strParty);
+        }
+        nodeCommands.putArray("commands").add(nodeCommand);
+        return nodeRoot.toString();
+    }
+
+
+    /**
+     * @param strTemplate the template's id
+     * @param nodeArgs its fields, ids in place
+     * @return a `CreateCommand`
+     */
+    public static ObjectNode nodeCreate(String strTemplate, JsonNode nodeArgs) {
+        ObjectNode nodeRoot = MAPPER.createObjectNode();
+        ObjectNode nodeCreate = nodeRoot.putObject("CreateCommand");
+        nodeCreate.put("templateId", strTemplate);
+        nodeCreate.set("createArguments", nodeArgs);
+        return nodeRoot;
+    }
+
+
+    /**
+     * @param strTemplate the template's or interface's id
+     * @param strContractId the contract
+     * @param strChoice the choice
+     * @param nodeArgs its argument, ids in place
+     * @return an `ExerciseCommand`
+     */
+    public static ObjectNode nodeExercise(String strTemplate, String strContractId,
+            String strChoice, JsonNode nodeArgs) {
+        ObjectNode nodeRoot = MAPPER.createObjectNode();
+        ObjectNode nodeExercise = nodeRoot.putObject("ExerciseCommand");
+        nodeExercise.put("templateId", strTemplate);
+        nodeExercise.put("contractId", strContractId);
+        nodeExercise.put("choice", strChoice);
+        nodeExercise.set("choiceArgument", nodeArgs);
+        return nodeRoot;
+    }
+
+
+    /**
+     * @param strJson a submit-and-wait-for-transaction answer
+     * @return every `CreatedEvent` in it, in its order
+     * @throws IOException when it is not JSON
+     */
+    static List<Created> lstCreatedIn(String strJson) throws IOException {
+        List<Created> lstOut = new ArrayList<>();
+        for (JsonNode nodeEvent : MAPPER.readTree(strJson).findValues("CreatedEvent")) {
+            lstOut.add(new Created(nodeEvent.path("contractId").asText(""),
+                    nodeEvent.path("templateId").asText("")));
+        }
+        return lstOut;
     }
 
 
@@ -299,6 +544,32 @@ public final class SetupLedger {
                 lstOut.add(strParty);
         }
         return lstOut;
+    }
+
+
+    /**
+     * @param strPath a listing's path
+     * @param strField the array each page carries
+     * @return every entry of every page, `nextPageToken` followed until empty
+     */
+    private List<JsonNode> lstPaged(String strPath, String strField)
+            throws IOException, InterruptedException {
+        List<JsonNode> lstOut = new ArrayList<>();
+        String strPage = "";
+        for (int cntPage = 0; cntPage < N_PAGES_MAX; cntPage++) {
+            String strCall = strPage.isEmpty() ? strPath
+                    : strPath + (strPath.contains("?") ? "&" : "?") + "pageToken="
+                            + URLEncoder.encode(strPage, StandardCharsets.UTF_8);
+            JsonNode nodeRoot = MAPPER.readTree(strSend("GET", strCall, null, null,
+                    TIMEOUT_CALL));
+            for (JsonNode nodeEntry : nodeRoot.path(strField)) {
+                lstOut.add(nodeEntry);
+            }
+            strPage = nodeRoot.path("nextPageToken").asText("");
+            if (strPage.isEmpty())
+                return lstOut;
+        }
+        throw new IOException(strBase + strPath + " has more than " + N_PAGES_MAX + " pages");
     }
 
 

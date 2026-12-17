@@ -27,13 +27,13 @@ import java.util.Locale;
  * $PROG_HOME/lib/splice-node.jar org.lfdecentralizedtrust.splice.SpliceApp
  * "$@"`, read off the bundle - D-601. That is what is run there.
  * `prog.revision` is a per-release git sha baked into the script and nothing
- * on this side can derive it, so it is not set; LocalNetND ran on Windows
+ * on this side can derive it, so it is not set; LabNet ran on Windows
  * without it - D-607, D-611.
  *
  * <h2>Linux is unchanged</h2>
  *
  * There the script is run as the vendor ships it, which is the path every
- * LocalNetND measurement on Linux was taken on.
+ * LabNet measurement on Linux was taken on.
  *
  * <h2>What counts as installed follows what is run</h2>
  *

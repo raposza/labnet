@@ -22,12 +22,18 @@ import java.util.function.Consumer;
  * contain default values, but they can be edited."
  *
  * <pre>
- *   web.domain      the domain every page's host name ends in; the default
- *                   written is the description file's own
- *   web.bind        the address the pages listen on; 127.0.0.1
- *   port.first      the node block's first port; 30010
- *   port.ui.first   the web block's first port; 31000
- *   port.postgres   the embedded PostgreSQL; 32101
+ *   web.domain         the domain every page's host name ends in; the default
+ *                      written is the description file's own
+ *   web.bind           the address the pages listen on; 127.0.0.1
+ *   web.public.scheme  how a browser reaches the pages: http, or https
+ *                      behind a reverse proxy that terminates TLS; http
+ *   web.public.port    the port a browser reaches them on; empty for the
+ *                      entry point's own
+ *   port.first         the node block's first port; 30010
+ *   port.ui.first      the web block's first port; 31000
+ *   port.postgres      the embedded PostgreSQL; 32101
+ *   login.user         LabNet's login, {@link WebLogin}: written with a
+ *   login.password     new password at the first start that finds none
  * </pre>
  *
  * THE DESCRIPTION FILE SAYS WHAT THE SETUP IS, THIS FILE WHERE IT RUNS. So
@@ -37,13 +43,20 @@ import java.util.function.Consumer;
  * identity provider and the apps are counted from `port.first`, the entry
  * point and the control interface from `port.ui.first` ({@link SetupPorts}).
  *
+ * BEHIND A REVERSE PROXY - his word of 2026-12-17 06:49, LabNet runs "like
+ * everything else - behind a Nginx reverse proxy with HTTPS": every address
+ * a browser is given - a page's link, Splice's `config.js`, a sign-in's
+ * return address - is `web.public.scheme://<host>` and `web.public.port`,
+ * the port left out where it is the scheme's own.
+ *
  * A SETTING THE FILE DOES NOT HAVE IS THE DEFAULT; one that is not a
  * setting, or not a number where a port is asked for, refuses the start and
  * names the file. Whether a port is inside its block's range is
  * {@link LocalNetPorts}'s and {@link SetupPorts}'s to say.
  *
  * Author Claude/bentzn
- * Generated 2026-12-16T14:23:52Z
+ * Generated 2026-12-16T14:23:52Z, the public address and the login
+ * 2026-12-17T06:57:52Z
  *
  * @param strDomainWeb the domain in place of the description file's, or null
  *        for the file's
@@ -51,13 +64,22 @@ import java.util.function.Consumer;
  * @param nPortFirst the node block's first port
  * @param nPortUiFirst the web block's first port
  * @param nPortPostgres the embedded PostgreSQL's port
+ * @param strSchemePublic how a browser reaches the pages, http or https
+ * @param nPortPublic the port a browser reaches them on, or 0 for the entry
+ *        point's own
+ * @param file the settings file, or null when there is none
  */
 public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirst,
-        int nPortUiFirst, int nPortPostgres) {
+        int nPortUiFirst, int nPortPostgres, String strSchemePublic, int nPortPublic,
+        Path file) {
 
     public static final String STR_KEY_DOMAIN = "web.domain";
 
     public static final String STR_KEY_BIND = "web.bind";
+
+    public static final String STR_KEY_SCHEME_PUBLIC = "web.public.scheme";
+
+    public static final String STR_KEY_PORT_PUBLIC = "web.public.port";
 
     public static final String STR_KEY_PORT_FIRST = "port.first";
 
@@ -66,7 +88,39 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
     public static final String STR_KEY_PORT_POSTGRES = "port.postgres";
 
     private static final Set<String> SET_KEY = Set.of(STR_KEY_DOMAIN, STR_KEY_BIND,
-            STR_KEY_PORT_FIRST, STR_KEY_PORT_UI_FIRST, STR_KEY_PORT_POSTGRES);
+            STR_KEY_SCHEME_PUBLIC, STR_KEY_PORT_PUBLIC, STR_KEY_PORT_FIRST,
+            STR_KEY_PORT_UI_FIRST, STR_KEY_PORT_POSTGRES, WebLogin.STR_KEY_USER,
+            WebLogin.STR_KEY_PASSWORD);
+
+
+    public SetupInstall {
+        if (strSchemePublic == null || strSchemePublic.isBlank())
+            strSchemePublic = LocalNetUi.STR_SCHEME_HTTP;
+        if (!LocalNetUi.STR_SCHEME_HTTP.equals(strSchemePublic)
+                && !LocalNetUi.STR_SCHEME_HTTPS.equals(strSchemePublic))
+            throw new IllegalArgumentException(STR_KEY_SCHEME_PUBLIC + " is "
+                    + LocalNetUi.STR_SCHEME_HTTP + " or " + LocalNetUi.STR_SCHEME_HTTPS + ", not "
+                    + strSchemePublic);
+        if (nPortPublic < 0 || nPortPublic > 65535)
+            throw new IllegalArgumentException(STR_KEY_PORT_PUBLIC + " is a port number, not "
+                    + nPortPublic);
+    }
+
+
+    /**
+     * An install reached as its pages are served, with no settings file.
+     *
+     * @param strDomainWeb the domain in place of the description file's, or
+     *        null for the file's
+     * @param strBindWeb the address the pages listen on, or null for loopback
+     * @param nPortFirst the node block's first port
+     * @param nPortUiFirst the web block's first port
+     * @param nPortPostgres the embedded PostgreSQL's port
+     */
+    public SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirst,
+            int nPortUiFirst, int nPortPostgres) {
+        this(strDomainWeb, strBindWeb, nPortFirst, nPortUiFirst, nPortPostgres, null, 0, null);
+    }
 
 
     /**
@@ -89,7 +143,16 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
         return new SetupInstall(
                 strDomain == null || strDomain.isBlank() ? strDomainWeb : strDomain.trim(),
                 strBind == null || strBind.isBlank() ? strBindWeb : strBind.trim(), nPortFirst,
-                nPortUiFirst, nPortPostgres);
+                nPortUiFirst, nPortPostgres, strSchemePublic, nPortPublic, file);
+    }
+
+
+    /**
+     * @param nPortEntry the entry point's port
+     * @return the port a browser reaches the pages on
+     */
+    public int nPortSeen(int nPortEntry) {
+        return nPortPublic > 0 ? nPortPublic : nPortEntry;
     }
 
 
@@ -127,7 +190,8 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
      * @return what it says, the default for what it does not
      * @throws IOException when it cannot be read
      * @throws IllegalArgumentException when it states what is not a setting,
-     *         or a port that is not a number
+     *         a port that is not a number, or a scheme that is not http or
+     *         https
      */
     public static SetupInstall read(Path file) throws IOException {
         Properties props = new Properties();
@@ -142,14 +206,26 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
             if (!SET_KEY.contains(strKey))
                 throw new IllegalArgumentException(file + ": " + strKey + " is not a setting;"
                         + " the settings are " + STR_KEY_DOMAIN + ", " + STR_KEY_BIND + ", "
-                        + STR_KEY_PORT_FIRST + ", " + STR_KEY_PORT_UI_FIRST + " and "
-                        + STR_KEY_PORT_POSTGRES);
+                        + STR_KEY_SCHEME_PUBLIC + ", " + STR_KEY_PORT_PUBLIC + ", "
+                        + STR_KEY_PORT_FIRST + ", " + STR_KEY_PORT_UI_FIRST + ", "
+                        + STR_KEY_PORT_POSTGRES + ", " + WebLogin.STR_KEY_USER + " and "
+                        + WebLogin.STR_KEY_PASSWORD);
         }
         SetupInstall installDefault = ofDefaults();
-        return new SetupInstall(strOf(props, STR_KEY_DOMAIN), strOf(props, STR_KEY_BIND),
-                nOf(file, props, STR_KEY_PORT_FIRST, installDefault.nPortFirst()),
-                nOf(file, props, STR_KEY_PORT_UI_FIRST, installDefault.nPortUiFirst()),
-                nOf(file, props, STR_KEY_PORT_POSTGRES, installDefault.nPortPostgres()));
+        String strScheme = strOf(props, STR_KEY_SCHEME_PUBLIC);
+        try {
+            return new SetupInstall(strOf(props, STR_KEY_DOMAIN), strOf(props, STR_KEY_BIND),
+                    nOf(file, props, STR_KEY_PORT_FIRST, installDefault.nPortFirst()),
+                    nOf(file, props, STR_KEY_PORT_UI_FIRST, installDefault.nPortUiFirst()),
+                    nOf(file, props, STR_KEY_PORT_POSTGRES, installDefault.nPortPostgres()),
+                    strScheme == null ? null : strScheme.toLowerCase(java.util.Locale.ROOT),
+                    nOf(file, props, STR_KEY_PORT_PUBLIC, 0), file.toAbsolutePath().normalize());
+        }
+        catch (IllegalArgumentException ex) {
+            if (ex.getMessage() != null && ex.getMessage().startsWith(file.toString()))
+                throw ex;
+            throw new IllegalArgumentException(file + ": " + ex.getMessage(), ex);
+        }
     }
 
 
@@ -177,7 +253,8 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
      * @param strDomainDefault the description file's domain
      * @param strWhen when it is written, for its first line
      * @return the file as it is written when there is none: every setting,
-     *         at its default, with what it is
+     *         at its default, with what it is. The login is added by the
+     *         start that reads it, {@link WebLogin#ofFile}
      */
     static String strText(String strDomainDefault, String strWhen) {
         SetupInstall install = ofDefaults();
@@ -191,9 +268,17 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
                 + "# description file's own.\n"
                 + STR_KEY_DOMAIN + "=" + (strDomainDefault == null ? "" : strDomainDefault) + "\n"
                 + "\n"
-                + "# The address the pages listen on. 127.0.0.1: this machine only. 0.0.0.0:\n"
-                + "# the other machines of the network reach them. NEVER on the Internet.\n"
+                + "# The address the pages listen on. 127.0.0.1: this machine only, or a\n"
+                + "# reverse proxy on it. 0.0.0.0: the other machines of the network reach\n"
+                + "# them. NEVER on the Internet.\n"
                 + STR_KEY_BIND + "=" + LocalNetWeb.STR_BIND_DEFAULT + "\n"
+                + "\n"
+                + "# How a browser reaches the pages. Behind a reverse proxy that terminates\n"
+                + "# TLS: " + STR_KEY_SCHEME_PUBLIC + "=https and " + STR_KEY_PORT_PUBLIC
+                + "=443. Every address a browser\n"
+                + "# is given is made of them. Empty: http, on the entry point's own port.\n"
+                + STR_KEY_SCHEME_PUBLIC + "=\n"
+                + STR_KEY_PORT_PUBLIC + "=\n"
                 + "\n"
                 + "# THE PORTS. Two installs that run on one machine at the same time need\n"
                 + "# different values in ALL THREE.\n"

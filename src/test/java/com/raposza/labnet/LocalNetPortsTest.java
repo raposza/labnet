@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The port classes on the LocalNetND numbering: nodes in 30xxx, the web UIs in
+ * The port classes on the LabNet numbering: nodes in 30xxx, the web UIs in
  * 31xxx, PostgreSQL in 32xxx, and no block leaving its thousand.
  *
  * Author Claude/bentzn

@@ -16,10 +16,10 @@ import java.util.List;
 import java.util.Properties;
 
 /**
- * What a LocalNetND snapshot records, and when it may be started on.
+ * What a LabNet snapshot records, and when it may be started on.
  *
  * THE KEY IS THREE THINGS THERE, not one. A Sandbox cluster was written by one
- * Canton; a LocalNetND cluster was written by a Splice BUNDLE and a Canton JAR,
+ * Canton; a LabNet cluster was written by a Splice BUNDLE and a Canton JAR,
  * and Canton's topology state names the ports it was founded on - `Founding`'s
  * type comment, and `exploration_2026-09-21_post_close.md` C2. A restore that
  * checked only the Canton would hand a participant a store another generation

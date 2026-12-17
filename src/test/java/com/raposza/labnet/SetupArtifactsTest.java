@@ -211,6 +211,39 @@ class SetupArtifactsTest {
 
 
     @Test
+    void aLoginIsNotSentOverHttpToAnotherMachine() throws IOException {
+        Path dirRepo = dirTmp.resolve("repository");
+        Path fileSettings = dirTmp.resolve("maven.properties");
+        Files.writeString(fileSettings,
+                "url=http://repo.example.invalid/repo\nuser=reader\npassword=s3cr3t\n");
+        Path file = dirRepo.resolve(STR_PATH);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> SetupArtifacts.lstFetch(List.of(file), dirRepo, fileSettings));
+
+        // REFUSED BEFORE A REQUEST: a request to that name would have failed as a GET.
+        assertTrue(ex.getMessage().contains("only sent over https"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("maven.properties"), ex.getMessage());
+        assertFalse(ex.getMessage().contains("GET "), ex.getMessage());
+        assertFalse(ex.getMessage().contains("s3cr3t"), ex.getMessage());
+        assertFalse(ex.getMessage().contains("reader"), ex.getMessage());
+        assertFalse(Files.exists(file));
+
+        assertTrue(SetupArtifacts.isLoginSendable("https://repo.example.com/repo"));
+        assertTrue(SetupArtifacts.isLoginSendable("HTTPS://repo.example.com/repo"));
+        assertTrue(SetupArtifacts.isLoginSendable("http://127.0.0.1:8081/repo"));
+        assertTrue(SetupArtifacts.isLoginSendable("http://localhost:8081/repo"));
+        assertTrue(SetupArtifacts.isLoginSendable("http://[::1]:8081/repo"));
+        assertFalse(SetupArtifacts.isLoginSendable("http://repo.example.com/repo"));
+        assertFalse(SetupArtifacts.isLoginSendable("http://127.0.0.1.example.com/repo"));
+        assertFalse(SetupArtifacts.isLoginSendable("http://localhost.example.com/repo"));
+        assertFalse(SetupArtifacts.isLoginSendable("http://10.0.0.5:8081/repo"));
+        assertFalse(SetupArtifacts.isLoginSendable("ftp://127.0.0.1/repo"));
+        assertFalse(SetupArtifacts.isLoginSendable("not a url"));
+    }
+
+
+    @Test
     void withoutTheSettingsFileAFetchIsRefused() {
         Path dirRepo = dirTmp.resolve("repository");
 

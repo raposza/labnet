@@ -36,7 +36,7 @@
 
     <groupId>com.raposza</groupId>
     <artifactId>raposza-labnet</artifactId>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
     <packaging>jar</packaging>
     <name>raposza-labnet</name>
     <description>DA's Splice LocalNet topology run natively, without Docker: embedded PostgreSQL, stock Canton, the Splice node and its web UIs in one process</description>

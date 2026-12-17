@@ -125,6 +125,14 @@ import java.util.regex.Pattern;
  * answering after each cycle. NOT MEASURED: a cycle on another port block
  * than the default, and a reset to a snapshot of another start's ledger.
  *
+ * RESET TO FRESH AND THE INIT FILE - decision 24 of 2026-12-17: a reset to
+ * fresh is a snapshot cycle whose copy is a delete of the cluster, so the
+ * start that follows founds a new network on the same units, DARs and
+ * users. An init file ({@link SetupInit}) is loaded into a fresh network
+ * while it runs, by {@link SetupInitLoader}; the parties and users of a
+ * running one are written out as one. One of the three at a time, and
+ * never during a snapshot cycle. NOT MEASURED on Canton 3.8.1.
+ *
  * A `fallback` other than `index.html` is refused: `LocalNetWeb` serves
  * that one file for an unknown path and no other.
  *
@@ -135,7 +143,7 @@ import java.util.regex.Pattern;
  * Generated 2026-12-15T18:50:57Z, the identity provider, users and DARs
  * 2026-12-16T06:24:47Z, format 2 and one app on its own 2026-12-16T06:35:41Z,
  * the provider's tokens on the participants and an app's own ledger user
- * 2026-12-16T12:40:29Z
+ * 2026-12-16T12:40:29Z, reset to fresh and the init file 2026-12-17T07:43:39Z
  */
 public final class SetupRunner implements AutoCloseable {
 
@@ -162,7 +170,8 @@ public final class SetupRunner implements AutoCloseable {
     public static final String STR_COMMANDS =
             "commands: status | start <app> | stop <app> | restart <app> | snapshots"
                     + " | snapshot save <name> | snapshot restore <name>"
-                    + " | snapshot delete <name>";
+                    + " | snapshot delete <name> | reset fresh | load <init file>"
+                    + " | export <init file>";
 
     /** How long a stopped network's ports get to come free. */
     private static final Duration TIMEOUT_PORTS = Duration.ofSeconds(60);
@@ -207,6 +216,18 @@ public final class SetupRunner implements AutoCloseable {
     private final Path dirRun;
     private final String strBind;
 
+    /**
+     * LabNet's login - ticket labnet-8: the same on the entry point and on
+     * the network's own pages, so one sign-in serves both.
+     */
+    private final WebLogin webLogin;
+
+    /** How a browser reaches the pages, http or https - {@link SetupInstall}. */
+    private final String strSchemePublic;
+
+    /** The port a browser reaches them on, or 0 for the entry point's own. */
+    private final int nPortPublic;
+
     /** The identity provider's process, or null when the setup runs none. */
     private final JarApp appIdentity;
 
@@ -237,7 +258,11 @@ public final class SetupRunner implements AutoCloseable {
     private SetupRunner(SetupDescription setup, SetupPorts portsApp, LocalNetRunner runner,
             AppSupervisor supervisor, List<LocalNetUi.Site> lstSiteEntry, Path dirRun,
             String strBind, JarApp appIdentity, Map<String, String> mapSecretClient,
-            Supplier<LocalNetRunner> factoryRunner, int nPortFirst, int nPortUiFirst) {
+            Supplier<LocalNetRunner> factoryRunner, int nPortFirst, int nPortUiFirst,
+            WebLogin webLogin, String strSchemePublic, int nPortPublic) {
+        this.webLogin = webLogin;
+        this.strSchemePublic = strSchemePublic;
+        this.nPortPublic = nPortPublic;
         this.factoryRunner = factoryRunner;
         this.nPortFirst = nPortFirst;
         this.nPortUiFirst = nPortUiFirst;
@@ -506,6 +531,11 @@ public final class SetupRunner implements AutoCloseable {
                     + " it names the run directory: " + setup.strName());
         String strBind = LocalNetWeb.strBindRequired(strBindWeb);
         requirePqsNamesFree(setup);
+        // LABNET'S LOGIN - ticket labnet-8: the install's settings file, or
+        // the Raposza home's without one; a password is made when it has none.
+        WebLogin webLogin = WebLogin.ofFile(install.file() != null ? install.file()
+                : WebLogin.fileHome(), System.out::println);
+        webLogin.useDomain(setup.strDomainWeb());
         // EVERY COORDINATE BEFORE ANYTHING ELSE - the format's section 7: a
         // setup with one that cannot be fetched is refused here.
         for (String strLine : SetupArtifacts.lstFetch(setup)) {
@@ -580,17 +610,20 @@ public final class SetupRunner implements AutoCloseable {
         LocalNetRunner runner = LocalNetRunner.of(setup.strSplice(), dirRun, fileJarPinned,
                 flagFresh, false, true, portsNode, auth);
         runner.useWebHosting(setup.strDomainWeb(), strBind);
+        runner.useWebLogin(webLogin);
         // THE NETWORK OF A SNAPSHOT CYCLE: the same one, never fresh.
         Supplier<LocalNetRunner> factoryRunner = () -> {
             LocalNetRunner runnerNext = LocalNetRunner.of(setup.strSplice(), dirRun,
                     fileJarPinned, false, false, true, portsNode, auth);
             runnerNext.useWebHosting(setup.strDomainWeb(), strBind);
+            runnerNext.useWebLogin(webLogin);
             return runnerNext;
         };
         return new SetupRunner(setup, portsApp, runner,
                 lstSpec.isEmpty() ? null : new AppSupervisor(lstSpec), lstSite, dirRun,
                 strBind, appIdentity, mapSecretClient, factoryRunner, install.nPortFirst(),
-                install.nPortUiFirst());
+                install.nPortUiFirst(), webLogin, install.strSchemePublic(),
+                install.nPortPublic());
     }
 
 
@@ -848,7 +881,7 @@ public final class SetupRunner implements AutoCloseable {
         control = controlNew;
         if (!lstSiteEntry.isEmpty()) {
             LocalNetWeb web = new LocalNetWeb(strBind, dirRun, lstSiteServed(),
-                    dirRun.resolve(STR_FILE_LOG_ENTRY));
+                    dirRun.resolve(STR_FILE_LOG_ENTRY), webLogin);
             web.start();
             webEntry = web;
             // A STOP THAT LANDED MEANWHILE has passed the entry point
@@ -884,17 +917,21 @@ public final class SetupRunner implements AutoCloseable {
      */
     private List<LocalNetUi.Site> lstSiteServed() {
         LocalNetUi.Site site = lstSiteEntry.get(0);
-        List<LocalNetUi.Site> lstSiteSplice = runner.lstSiteWebOn(site.nPort());
+        // EACH config.js ON THE SCHEME AND PORT A BROWSER SEES: through a
+        // reverse proxy with https a page calls https.
+        List<LocalNetUi.Site> lstSiteSplice = runner.lstSiteWebOn(site.nPort(),
+                strSchemePublic, nPortPublic);
         List<LocalNetUi.Vhost> lstVhost = new ArrayList<>(site.lstVhost());
         List<LocalNetUi.Vhost> lstAdded = lstVhostSplice(lstSiteSplice, runner.dirWebUis(),
                 lstVhost);
         lstVhost.addAll(lstAdded);
         Set<String> setUrl = new LinkedHashSet<>();
         for (LocalNetUi.Vhost vhost : lstAdded) {
-            setUrl.add("http://" + vhost.strHost() + ":" + site.nPort());
+            setUrl.add(strOriginPublic(vhost.strHost()));
         }
         List<LocalNetUi.Page> lstPage = new ArrayList<>();
-        for (LocalNetUi.Page page : LocalNetUi.lstPage(lstSiteSplice)) {
+        for (LocalNetUi.Page page : LocalNetUi.lstPage(lstSiteSplice, strSchemePublic,
+                nPortPublic)) {
             if (setUrl.contains(page.strUrl()))
                 lstPage.add(page);
         }
@@ -1020,6 +1057,46 @@ public final class SetupRunner implements AutoCloseable {
                 return strSnapshot(arrWord[1], arrWord[2]);
             }
             catch (IllegalArgumentException | SetupControl.BusyException ex) {
+                return ex.getMessage();
+            }
+        }
+        if (arrWord.length == 2 && "reset".equals(arrWord[0]) && "fresh".equals(arrWord[1])) {
+            try {
+                return strFresh();
+            }
+            catch (SetupControl.BusyException ex) {
+                return ex.getMessage();
+            }
+        }
+        if (arrWord.length == 2 && "load".equals(arrWord[0])) {
+            try {
+                Path file = Path.of(arrWord[1]);
+                if (Files.size(file) > SetupInit.N_BYTES_MAX)
+                    return "an init file is at most " + SetupInit.N_BYTES_MAX + " bytes: " + file;
+                Path fileName = file.getFileName();
+                return strLoad(Files.readString(file, StandardCharsets.UTF_8),
+                        fileName == null ? arrWord[1] : fileName.toString());
+            }
+            catch (IOException ex) {
+                return "cannot read " + arrWord[1] + ": " + ex.getMessage();
+            }
+            catch (IllegalArgumentException | SetupControl.BusyException ex) {
+                return ex.getMessage();
+            }
+        }
+        if (arrWord.length == 2 && "export".equals(arrWord[0])) {
+            try {
+                Path file = Path.of(arrWord[1]);
+                if (Files.exists(file))
+                    return file + " is there already; name a file that is not";
+                Files.writeString(file, strExport(), StandardCharsets.UTF_8);
+                return "exported to " + file.toAbsolutePath();
+            }
+            catch (IOException ex) {
+                return "cannot write " + arrWord[1] + ": " + ex.getMessage();
+            }
+            catch (IllegalArgumentException | IllegalStateException
+                    | SetupControl.BusyException ex) {
                 return ex.getMessage();
             }
         }
@@ -1179,7 +1256,7 @@ public final class SetupRunner implements AutoCloseable {
             for (LocalNetUi.Site site : lstSiteEntry) {
                 for (LocalNetUi.Vhost vhost : site.lstVhost()) {
                     lstOut.add(new SetupControl.PageLink(vhost.strHost(),
-                            "http://" + vhost.strHost() + ":" + site.nPort()));
+                            strOriginPublic(vhost.strHost())));
                 }
             }
             for (LocalNetUi.Page page : lstPageSplice) {
@@ -1216,6 +1293,30 @@ public final class SetupRunner implements AutoCloseable {
         @Override
         public String strSnapshot(String strVerb, String strName) {
             return SetupRunner.this.strSnapshot(strVerb, strName);
+        }
+
+
+        @Override
+        public String strFresh() {
+            return SetupRunner.this.strFresh();
+        }
+
+
+        @Override
+        public String strLoad(String strJson, String strSource) {
+            return SetupRunner.this.strLoad(strJson, strSource);
+        }
+
+
+        @Override
+        public String strExport() {
+            return SetupRunner.this.strExport();
+        }
+
+
+        @Override
+        public String strInit() {
+            return strInitState();
         }
     }
 
@@ -1386,6 +1487,181 @@ public final class SetupRunner implements AutoCloseable {
         thread.setDaemon(true);
         thread.start();
         return strWhat + ": the apps and the network stop and start again";
+    }
+
+
+    /**
+     * RESET TO FRESH - the class comment: started on a thread of its own, as
+     * a snapshot cycle is, and reported the same way.
+     *
+     * @return what was started, one line
+     * @throws SetupControl.BusyException while a cycle or a load runs, or the
+     *         setup stops
+     */
+    String strFresh() {
+        String strWhat = "resetting to fresh";
+        claimBusy(strWhat);
+        Thread thread = new Thread(() -> cycleFresh(strWhat), "setup-fresh");
+        thread.setDaemon(true);
+        thread.start();
+        return strWhat + ": the apps and the network stop, the ledger is deleted and a new"
+                + " network is founded";
+    }
+
+
+    /**
+     * @param strWhat what this cycle is, as {@link #strBusy} has it
+     */
+    private void cycleFresh(String strWhat) {
+        String strOutcome;
+        try {
+            System.out.println("--- " + strWhat + ": stopping the apps and the network");
+            LocalNetRunner runnerWas = stopStack();
+            String strFailed = null;
+            try {
+                Snapshots.deleteTree(runnerWas.dirPgData());
+            }
+            catch (IllegalStateException ex) {
+                strFailed = ex.getMessage();
+            }
+            System.out.println("--- " + strWhat + ": starting the network and the apps");
+            startStack();
+            strOutcome = strFailed == null ? "reset to fresh: a new network was founded"
+                    : strWhat + " FAILED: " + strFailed
+                            + "; the network and the apps were started again on what was left";
+        }
+        catch (RuntimeException ex) {
+            strOutcome = strWhat + " FAILED: " + ex.getMessage();
+        }
+        releaseBusy(strOutcome);
+    }
+
+
+    /**
+     * AN INIT FILE INTO A FRESH NETWORK - the class comment. Checked here
+     * against the setup, then loaded on a thread of its own.
+     *
+     * @param strJson the file's text
+     * @param strSource what it is called
+     * @return what was started, one line
+     * @throws IllegalArgumentException when the file does not fit the setup,
+     *         or an init file was loaded into this network already
+     * @throws SetupControl.BusyException while a cycle or a load runs
+     */
+    String strLoad(String strJson, String strSource) {
+        SetupInit init = SetupInit.parse(strJson, setup);
+        Path fileMarker = fileInitMarker();
+        String strWas = SetupInitLoader.strMarker(fileMarker);
+        if (strWas != null)
+            throw new IllegalArgumentException("an init file was loaded into this network"
+                    + " already (" + strWas + "); an init file loads into a fresh LabNet only:"
+                    + " reset to fresh first");
+        String strWhat = "loading the init file " + strSource;
+        claimBusy(strWhat);
+        Thread thread = new Thread(() -> runLoad(init, fileMarker, strSource, strWhat),
+                "setup-load");
+        thread.setDaemon(true);
+        thread.start();
+        return strWhat + ": " + init.lstParty().size() + " parties, " + init.lstUser().size()
+                + " users, " + init.lstStep().size() + " steps";
+    }
+
+
+    /**
+     * @param init the file, checked
+     * @param fileMarker the marker in the cluster's directory
+     * @param strSource what the file is called
+     * @param strWhat what this load is, as {@link #strBusy} has it
+     */
+    private void runLoad(SetupInit init, Path fileMarker, String strSource, String strWhat) {
+        String strOutcome;
+        try {
+            System.out.println("--- " + strWhat);
+            SetupIdentity identity = appIdentity == null ? null
+                    : new SetupIdentity(SetupIdentity.strIssuer(nPortOidc()));
+            LocalNetPorts portsNode = runner.ports();
+            strOutcome = "init file " + strSource + ": " + new SetupInitLoader(setup,
+                    portsNode::nPortJson, System.out::println).load(init, identity, fileMarker,
+                            strSource);
+        }
+        catch (IOException ex) {
+            strOutcome = strWhat + " FAILED: " + ex.getMessage()
+                    + (Files.exists(fileMarker) ? "; reset to fresh before loading again" : "");
+        }
+        catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            strOutcome = strWhat + " FAILED: interrupted";
+        }
+        catch (RuntimeException ex) {
+            strOutcome = strWhat + " FAILED: " + ex.getMessage();
+        }
+        releaseBusy(strOutcome);
+    }
+
+
+    /**
+     * @return the running network's parties and users as an init file
+     * @throws IllegalStateException when a participant refuses
+     * @throws SetupControl.BusyException while a cycle or a load runs
+     */
+    String strExport() {
+        requireIdle();
+        try {
+            return new SetupInitLoader(setup, runner.ports()::nPortJson, System.out::println)
+                    .strExport();
+        }
+        catch (IOException ex) {
+            throw new IllegalStateException("the export failed: " + ex.getMessage(), ex);
+        }
+        catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("the export was interrupted", ex);
+        }
+    }
+
+
+    /**
+     * @return what was loaded into the running network, one line; null for
+     *         nothing
+     */
+    String strInitState() {
+        return SetupInitLoader.strMarker(fileInitMarker());
+    }
+
+
+    /**
+     * @return where the running cluster records an init file's load
+     */
+    private Path fileInitMarker() {
+        return runner.dirPgData().resolve(SetupInit.STR_FILE_LOADED);
+    }
+
+
+    /**
+     * @param strWhat what is about to run
+     * @throws SetupControl.BusyException while something else runs, or the
+     *         setup stops
+     */
+    private void claimBusy(String strWhat) {
+        synchronized (lock) {
+            if (flagClosed)
+                throw new SetupControl.BusyException("the setup is stopping");
+            if (strBusy != null)
+                throw new SetupControl.BusyException("busy: " + strBusy);
+            strBusy = strWhat;
+        }
+    }
+
+
+    /**
+     * @param strOutcome how it ended, one line
+     */
+    private void releaseBusy(String strOutcome) {
+        System.out.println("--- " + strOutcome);
+        strLastCycle = Instant.now().truncatedTo(ChronoUnit.SECONDS) + "  " + strOutcome;
+        synchronized (lock) {
+            strBusy = null;
+        }
     }
 
 
@@ -1683,11 +1959,23 @@ public final class SetupRunner implements AutoCloseable {
         List<String> lstOut = new ArrayList<>();
         if (unit.front() == null)
             return lstOut;
-        String strOrigin = "http://" + LocalNetUi.strHostIn(unit.front().strHost(),
-                setup.strDomainWeb()) + ":" + portsApp.nPortEntry();
+        String strOrigin = strOriginPublic(LocalNetUi.strHostIn(unit.front().strHost(),
+                setup.strDomainWeb()));
         lstOut.add(strOrigin);
         lstOut.add(strOrigin + "/");
         return lstOut;
+    }
+
+
+    /**
+     * @param strHost a page's host name
+     * @return its origin as a browser opens it: the install's
+     *         `web.public.scheme` and `web.public.port`, by default http on
+     *         the entry point's own port
+     */
+    String strOriginPublic(String strHost) {
+        return LocalNetUi.strOrigin(strSchemePublic, strHost,
+                nPortPublic > 0 ? nPortPublic : portsApp.nPortEntry());
     }
 
 
@@ -1699,6 +1987,8 @@ public final class SetupRunner implements AutoCloseable {
         List<String> lstOut = new ArrayList<>();
         lstOut.add("=== setup " + setup.strName() + ", Splice " + setup.strSplice());
         lstOut.add("--- participants: " + String.join(", ", runner.ports().lstRoleLive()));
+        lstOut.add("  login  every page asks for LabNet's login: user " + webLogin.strUser()
+                + ", the password in " + webLogin.fileSource());
         if (appIdentity != null) {
             lstOut.add("  oidc   " + SetupIdentity.strIssuer(nPortOidc()) + "/ui  "
                     + SetupIdentity.STR_ADMIN_USER + " / " + SetupIdentity.STR_PASSWORD + "  "
@@ -1707,7 +1997,7 @@ public final class SetupRunner implements AutoCloseable {
         }
         for (LocalNetUi.Site site : lstSiteEntry) {
             for (LocalNetUi.Vhost vhost : site.lstVhost()) {
-                lstOut.add("  front  http://" + vhost.strHost() + ":" + site.nPort());
+                lstOut.add("  front  " + strOriginPublic(vhost.strHost()));
             }
         }
         for (LocalNetUi.Page page : lstPageSplice) {
@@ -1810,12 +2100,13 @@ public final class SetupRunner implements AutoCloseable {
      */
     public List<String> lstLineEntryCheck() {
         List<String> lstOut = new ArrayList<>();
-        if (webEntry == null)
+        LocalNetWeb web = webEntry;
+        if (web == null)
             return lstOut;
         for (LocalNetUi.Site site : lstSiteEntry) {
             for (LocalNetUi.Vhost vhost : site.lstVhost()) {
                 int nStatus = nStatusVia(LocalNetWeb.strHostDial(strBind), site.nPort(),
-                        vhost.strHost());
+                        vhost.strHost(), web.strCookieCheck());
                 lstOut.add("  entry  " + vhost.strHost() + "  GET / -> "
                         + (nStatus == 0 ? "NO ANSWER" : String.valueOf(nStatus)));
             }
@@ -1828,15 +2119,17 @@ public final class SetupRunner implements AutoCloseable {
      * @param strDial the address the entry point is reached on
      * @param nPort the entry port
      * @param strHostVhost the vhost to ask for
+     * @param strCookie the header line that signs the check in, or empty
      * @return the HTTP status, or 0 when nothing answered
      */
-    private static int nStatusVia(String strDial, int nPort, String strHostVhost) {
+    private static int nStatusVia(String strDial, int nPort, String strHostVhost,
+            String strCookie) {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(strDial, nPort), 2000);
             socket.setSoTimeout(10000);
             OutputStream stream = socket.getOutputStream();
-            stream.write(("GET / HTTP/1.1\r\nHost: " + strHostVhost
-                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            stream.write(("GET / HTTP/1.1\r\nHost: " + strHostVhost + "\r\n" + strCookie
+                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             stream.flush();
             String[] arrPart = new String(socket.getInputStream().readNBytes(64),
                     StandardCharsets.ISO_8859_1).split(" ");

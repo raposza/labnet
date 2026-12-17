@@ -59,7 +59,7 @@ import com.raposza.runtime.lifecycle.StackService_i;
  *
  * <h2>Windows - `todo.md` W-14</h2>
  *
- * Five things differ there, each the one LocalNetND came up on Windows with,
+ * Five things differ there, each the one LabNet came up on Windows with,
  * D-601 to D-607: Splice is started as the JVM its shell script ends in
  * ({@link SpliceLaunch}); the staging root is written
  * into HOCON with forward slashes ({@link LocalNetStager}); the connection
@@ -221,6 +221,12 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
     /** The interface the pages bind to - {@link #useWebHosting}. */
     private String strBindWeb = LocalNetWeb.STR_BIND_DEFAULT;
+
+    /**
+     * LabNet's login in front of the pages - {@link #useWebLogin}; the Raposza
+     * home's, {@link WebLogin#ofHome}, when none is given.
+     */
+    private volatile WebLogin webLogin;
 
     /**
      * @param dirBundle the extracted splice-node bundle
@@ -784,6 +790,22 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
+     * THE LOGIN EVERY PAGE ASKS FOR - ticket labnet-8. A caller that serves
+     * pages of its own beside these gives the same one, so one sign-in serves
+     * both; without one the Raposza home's is read, or written with a new
+     * password.
+     *
+     * @param loginNew LabNet's login
+     * @throws IllegalStateException once the stack has been started
+     */
+    public void useWebLogin(WebLogin loginNew) {
+        if (state != State.STOPPED || flagClosed)
+            throw new IllegalStateException("the login is given before the start");
+        this.webLogin = loginNew;
+    }
+
+
+    /**
      * THE DATA SOURCE BOTH NAMESPACES USE, WINDOWS - `todo.md` W-14.
      *
      * PostgreSQL for Windows refuses any nonzero
@@ -1237,12 +1259,23 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
             return;
         }
 
+        WebLogin loginNow;
+        try {
+            loginNow = webLogin != null ? webLogin : WebLogin.ofHome(this::out);
+        }
+        catch (IOException | RuntimeException ex) {
+            out("web UI not started - LabNet's login could not be read or written: "
+                    + ex.getMessage());
+            return;
+        }
+        loginNow.useDomain(strDomainWeb);
+        webLogin = loginNow;
         List<LocalNetUi.Site> lstSite = LocalNetUi.lstSite(STR_HOST, ports, mapPortUi(),
                 mapAudience(), mapLogin(), auth, strDomainWeb);
         // THE BACKENDS ARE STILL DIALLED ON STR_HOST; only the pages bind
         // strBindWeb - useWebHosting.
         LocalNetWeb webNew = new LocalNetWeb(strBindWeb, dirWebUis, lstSite,
-                dirRun.resolve("web.log"));
+                dirRun.resolve("web.log"), loginNow);
         List<String> lstMissing = webNew.lstBundleMissing();
         if (!lstMissing.isEmpty())
             out("--- web ui: MISSING bundles " + String.join(", ", lstMissing));
@@ -1280,6 +1313,10 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         if (web == null)
             return;
         System.out.println("--- web ui, open in a browser");
+        WebLogin loginNow = webLogin;
+        if (loginNow != null)
+            System.out.println("  every page asks for LabNet's login first: user "
+                    + loginNow.strUser() + ", the password in " + loginNow.fileSource());
         System.out.println("  every page mints its own token in the browser: type the name");
         System.out.println("  below at the login box, no password - see the jwt section");
         List<LocalNetWeb.Check> lstCheck = web.lstCheck();
@@ -1344,6 +1381,21 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      *         off or the bundle carries none
      */
     public List<LocalNetUi.Site> lstSiteWebOn(int nPort) {
+        return lstSiteWebOn(nPort, LocalNetUi.STR_SCHEME_HTTP, 0);
+    }
+
+
+    /**
+     * The same, as a browser reaches that port through a reverse proxy: each
+     * page's config.js names its services on that scheme and port.
+     *
+     * @param nPort the one port the pages are served on
+     * @param strScheme how a browser reaches them, http or https
+     * @param nPortBrowser the port a browser reaches them on, or 0 for nPort
+     * @return one site per participant, sv first; none when the pages are
+     *         off or the bundle carries none
+     */
+    public List<LocalNetUi.Site> lstSiteWebOn(int nPort, String strScheme, int nPortBrowser) {
         if (!flagUi || !Files.isDirectory(dirWebUis()))
             return List.of();
         Map<String, Integer> mapPort = new LinkedHashMap<>();
@@ -1351,7 +1403,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
             mapPort.put(strRole, Integer.valueOf(nPort));
         }
         return LocalNetUi.lstSite(STR_HOST, ports, mapPort, mapAudience(), mapLogin(), auth,
-                strDomainWeb);
+                strDomainWeb, strScheme, nPortBrowser);
     }
 
 
@@ -1641,7 +1693,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         mapConf.put("_storage.config.properties.portNumber",
                 String.valueOf(ports.nPortPostgres()));
         mapConf.putAll(LocalNetSpec.mapDatabases(strNamespace, lstRole()));
-        // WINDOWS ONLY, BOTH AS LOCALNETND CAME UP ON WINDOWS WITH THEM -
+        // WINDOWS ONLY, BOTH AS LABNET CAME UP ON WINDOWS WITH THEM -
         // `todo.md` W-14, D-602 to D-607. ONE KEY for the data source: every
         // node and both reference driver stores substitute `_storage`, in
         // either namespace.
@@ -1692,7 +1744,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * D-602. The ledger API's datasource and the indexer's are configuration
      * and are reached here; the migration locks are not, and the data source
      * of {@link #useDataSource} answers those - D-605, D-606. These are the
-     * thirteen keys LocalNetND came up on Windows with - D-607 - carried as
+     * thirteen keys LabNet came up on Windows with - D-607 - carried as
      * they were rather than trimmed to what is known to be read.
      *
      * 0s rather than null: Canton reads the field as a non-negative finite

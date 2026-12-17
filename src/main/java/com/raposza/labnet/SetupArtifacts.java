@@ -60,8 +60,15 @@ import java.util.zip.ZipInputStream;
  * Neither is in a description file, and the login is in no motherspace. The
  * login is sent as HTTP Basic to that address only: no redirect is followed.
  *
+ * A LOGIN IS ONLY SENT OVER HTTPS, OR TO THIS MACHINE ITSELF - ticket
+ * labnet-6. HTTP Basic over http is readable by anyone on the path, so a
+ * `user` with a `url` that is neither https nor http on loopback refuses the
+ * setup before any request is sent, {@link #isLoginSendable}. A repository
+ * without a `user` is fetched over http as it is.
+ *
  * Author Claude/bentzn
- * Generated 2026-12-16T07:50:16Z, web.root by coordinate 2026-12-16T12:40:29Z
+ * Generated 2026-12-16T07:50:16Z, web.root by coordinate 2026-12-16T12:40:29Z,
+ * a login only over https 2026-12-17T06:21:08Z
  */
 public final class SetupArtifacts {
 
@@ -95,6 +102,10 @@ public final class SetupArtifacts {
     private static final Duration TIMEOUT_CONNECT = Duration.ofSeconds(10);
 
     private static final Duration TIMEOUT_FETCH = Duration.ofMinutes(5);
+
+    /** An IPv4 address of this machine's loopback, 127.0.0.0/8. */
+    private static final Pattern PAT_LOOPBACK_V4 =
+            Pattern.compile("127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
 
     private SetupArtifacts() {
     }
@@ -388,6 +399,12 @@ public final class SetupArtifacts {
                     + fileSettings + " has no " + STR_KEY_URL);
         String strAddress = (strUrl.endsWith("/") ? strUrl : strUrl + "/") + strPath;
         String strUser = props.getProperty(STR_KEY_USER, "").trim();
+        // BEFORE ANY REQUEST, and without the address: it may carry a login too.
+        if (!strUser.isEmpty() && !isLoginSendable(strUrl))
+            throw new IllegalArgumentException(strPath + " has to be fetched and "
+                    + fileSettings + " names a " + STR_KEY_USER + " with a " + STR_KEY_URL
+                    + " that is not https: a login is only sent over https, or over http to"
+                    + " this machine itself");
         Path filePart = file.resolveSibling(file.getFileName() + ".part");
         try {
             HttpRequest.Builder bld = HttpRequest.newBuilder(URI.create(strAddress))
@@ -418,6 +435,32 @@ public final class SetupArtifacts {
             Thread.currentThread().interrupt();
             throw new IllegalArgumentException("interrupted while fetching " + strAddress, ex);
         }
+    }
+
+
+    /**
+     * @param strUrl a repository's address
+     * @return whether a login may be sent to it: https, or http to this
+     *         machine's loopback - `localhost`, 127.0.0.0/8 or `[::1]`
+     */
+    static boolean isLoginSendable(String strUrl) {
+        URI uri;
+        try {
+            uri = URI.create(strUrl.trim());
+        }
+        catch (IllegalArgumentException ex) {
+            return false;
+        }
+        String strScheme = uri.getScheme();
+        String strHost = uri.getHost();
+        if (strScheme == null || strHost == null)
+            return false;
+        if ("https".equalsIgnoreCase(strScheme))
+            return true;
+        if (!"http".equalsIgnoreCase(strScheme))
+            return false;
+        return "localhost".equalsIgnoreCase(strHost) || "[::1]".equals(strHost)
+                || PAT_LOOPBACK_V4.matcher(strHost).matches();
     }
 
 

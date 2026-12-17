@@ -157,6 +157,67 @@ class SetupControlTest {
     }
 
 
+    /**
+     * @param strPath the path of a POST
+     * @param arrHeader the request's headers: name, value, name, value
+     * @return the answer's status
+     */
+    private int nPost(String strPath, String... arrHeader)
+            throws IOException, InterruptedException {
+        return client.send(HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + control.nPortBound() + strPath))
+                .headers(arrHeader).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+
+    @Test
+    void aPostFromAnotherOriginIsRefused() throws IOException, InterruptedException {
+        String strStop = "/api/apps/intermediary-api/stop";
+
+        assertEquals(403, nPost(strStop, "Origin", "http://evil.example"));
+        assertEquals(403, nPost(strStop, "Origin", "null"));
+        assertEquals(403, nPost(strStop, "Sec-Fetch-Site", "cross-site"));
+        assertEquals(403, nPost(strStop, "Sec-Fetch-Site", "same-site"));
+        // THE RIGHT ORIGIN DOES NOT OUTWEIGH WHAT THE BROWSER SAYS OF THE SITE.
+        assertEquals(403, nPost(strStop, "Origin", "http://127.0.0.1:" + control.nPortBound(),
+                "Sec-Fetch-Site", "cross-site"));
+        assertEquals(403, nPost("/api/snapshots/founded/restore", "Origin",
+                "http://evil.example"));
+        assertEquals(403, nPost("/api/snapshots/old/delete", "Origin", "http://evil.example"));
+        // BEHIND THE ENTRY POINT: another host of the same domain is another origin.
+        assertEquals(403, nPost(strStop, "Origin", "http://seller.pontes.local:31230",
+                LocalNetWeb.STR_HEADER_FORWARDED_HOST, "labnet.pontes.local:31230"));
+        assertTrue(lstActed.isEmpty(), lstActed.toString());
+        // A GET IS LEFT AS IT IS.
+        assertEquals(200, client.send(HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + control.nPortBound() + "/api/setup"))
+                .header("Origin", "http://evil.example").GET().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+
+    @Test
+    void aPostFromThePagesOwnOriginAndOneWithoutAnOriginAreTaken()
+            throws IOException, InterruptedException {
+        String strOwn = "http://127.0.0.1:" + control.nPortBound();
+
+        // WITHOUT AN ORIGIN: curl, the Sandbox GUI as a client.
+        assertEquals(200, send("POST", "/api/apps/intermediary-api/stop").statusCode());
+        // THE PAGE'S OWN fetch, straight on the loopback port.
+        assertEquals(200, nPost("/api/apps/intermediary-api/start", "Origin", strOwn,
+                "Sec-Fetch-Site", "same-origin"));
+        assertEquals(200, nPost("/api/apps/intermediary-api/restart", "Origin",
+                strOwn.toUpperCase(java.util.Locale.ROOT)));
+        // AND BEHIND THE ENTRY POINT, which states the host it was asked for.
+        assertEquals(200, nPost("/api/snapshots/old/delete", "Origin",
+                "http://labnet.pontes.local:31230", LocalNetWeb.STR_HEADER_FORWARDED_HOST,
+                "labnet.pontes.local:31230"));
+        assertEquals(List.of("stop intermediary-api", "start intermediary-api",
+                "restart intermediary-api", "snapshot delete old"), lstActed);
+    }
+
+
     @Test
     void theSetupIsReportedWithItsApps() throws IOException, InterruptedException {
         HttpResponse<String> response = send("GET", "/api/setup");

@@ -99,7 +99,7 @@ public final class Snapshots {
     /** The reserved root for a setup's snapshots - see {@link #ofSetup}. */
     public static final String STR_DIR_SETUP = "setup";
 
-    /** The reserved root for the LocalNetND topology - see {@link #ofLocalNet}. */
+    /** The reserved root for the LabNet topology - see {@link #ofLocalNet}. */
     public static final String STR_DIR_LOCALNET = "localnet";
 
     /** The cluster, under the snapshot directory. */
@@ -120,7 +120,7 @@ public final class Snapshots {
     public static final String STR_KEY_PREFIX = "db.prefix";
 
     /**
-     * The Splice bundle that wrote the cluster. LOCALNETND ONLY: a Sandbox
+     * The Splice bundle that wrote the cluster. LABNET ONLY: a Sandbox
      * cluster was written by a Canton and nothing else, and this row is absent
      * there rather than empty.
      */
@@ -236,7 +236,7 @@ public final class Snapshots {
 
 
     /**
-     * THE LOCALNETND STORE, one per key, a SIBLING of the per-version roots.
+     * THE LABNET STORE, one per key, a SIBLING of the per-version roots.
      *
      * The discriminator there is three things rather than one - Splice bundle,
      * Canton jar, port block - so it cannot be a version key, and a root named
@@ -670,7 +670,12 @@ public final class Snapshots {
     }
 
 
-    private static void deleteTree(Path dir) {
+    /**
+     * @param dir what to remove, with everything below it; nothing when it
+     *        is not there
+     * @throws IllegalStateException when something of it cannot be removed
+     */
+    static void deleteTree(Path dir) {
         if (!Files.exists(dir))
             return;
 
