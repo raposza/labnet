@@ -60,16 +60,16 @@ import java.util.Map;
  * one value passed by the caller.
  *
  * IT IS THE CALLER'S TO COMPUTE, not this class's. The key is refused outright
- * below Canton 3.5.6 - `AuthOverlay.VER_FLOOR_TOKEN_LIFE` - and this module does
- * not see `raposza-canton` (S-2), so a null ttl leaves the key out.
+ * below Canton 3.5.6, and this class does not know which Canton the entry is
+ * for, so a null ttl leaves the key out.
  *
  * <h2>What is NOT touched</h2>
  *
  * The splice apps' own auth. Moving those to a provider needs the HOCON names
  * of their non-unsafe variants - the client-credentials client and the RS256
- * algorithm - and those are in neither the bundle's compose tree nor the
- * corpus. BaseNet configures the same thing through Helm values, which is the
- * chart's surface and not these keys.
+ * algorithm - and those are not in the bundle's compose tree. BaseNet
+ * configures the same thing through Helm values, which is the chart's surface
+ * and not these keys.
  *
  * Author Claude/bentzn
  *
@@ -102,8 +102,7 @@ public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
     public static final String STR_TYPE_HMAC = "unsafe-jwt-hmac-256";
 
     /**
-     * 3.x spells it this way. The 2.x name `jwt-rs-256-jwks` does not parse -
-     * `AuthOverlay`'s type comment records the class list it was read from.
+     * 3.x spells it this way. The 2.x name `jwt-rs-256-jwks` does not parse.
      */
     public static final String STR_TYPE_JWKS = "jwt-jwks";
 
@@ -444,7 +443,7 @@ public record LocalNetAuth(String strType, String strUrlJwks, String strSecret,
 
     /**
      * THE SAME OVERRIDE FOR A TOPOLOGY THAT IS NOT THE STOCK THREE - his
-     * instruction of 2026-11-17, `todo.md` A-95. One validator backend per
+     * instruction of 2026-11-17. One validator backend per
      * participant, the SV app beside them.
      *
      * @param lstRole the participants this stack runs, blanks ignored

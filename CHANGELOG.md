@@ -2,8 +2,77 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Author Claude/bentzn -->
 <!-- Generated 2026-12-13T17:30:20Z -->
-<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, 2026-12-17T06:26:29Z for 0.5.1 -->
+<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, 2026-12-17T06:26:29Z for 0.5.1, 2026-12-21T08:44:32Z for 0.5.2, a user per page 2026-12-22T19:58:28Z, the memory 2026-12-23T11:08:48Z, one label before a domain 2026-12-23T14:42:27Z, a bundle of files by path 2026-12-23T14:43:13Z, a bundle's instructions 2026-12-23T20:14:28Z, a person's sign-in 2026-12-23T20:33:11Z, a server install 2026-12-24T08:32:55Z, released 2026-12-28T11:21:25Z -->
 # Changelog
+
+## 0.5.2 - 2026-12-28
+
+A setup starts on a machine that has no Maven repository set and no Raposza
+OIDC jar, an install states a login user per page, and a network takes less
+memory.
+
+- **Files named by Maven coordinate are fetched from Maven Central**, without
+  a login, when `labnet/maven.properties` of the Raposza home names no
+  repository. A repository that is named is still the only one asked.
+- **Raposza OIDC is downloaded from Maven Central** when its jar is not on the
+  machine: version 0.5.1, kept in `labnet/repository` of the Raposza home.
+- **A login user per page**: `login.<host>.user`, and `login.<host>.password`
+  when it is not `login.password`, in the install's `labnet.properties`. Each
+  user opens only its own pages. The start prints each front with its user,
+  and with the password when the file states one: up to 0.5.1 it said only
+  where the password is. `WebLogin.isSignedIn` and `WebLogin.handle` are no
+  longer public.
+- **Less memory.** Canton, Splice, each unit's PQS and Raposza OIDC start with
+  a heap limit, Canton's and Splice's by the number of participants; up to
+  0.5.1 each took what the machine's memory allowed. Each node's database pool
+  is 8 connections in place of the Splice bundle's 32. The four programs are
+  told of 12 processors at the most, by which they size threads and buffers.
+  An install sets them with `memory.canton`, `memory.splice`, `memory.pqs`,
+  `memory.oidc`, `db.connections` and `jvm.processors`, a program with
+  `LocalNetRunner.useMemory`. Canton ends when
+  it runs out of heap.
+- **A network of eight units and more comes up.** PostgreSQL refused its nodes
+  connections above 1000; the number now follows the participants and the
+  pools.
+- **A LabNet that is stopped while it is still starting**, with Ctrl-C or by a
+  service manager, stops what it had started. Up to 0.5.1 it left PostgreSQL,
+  Canton and Splice running, and the next start was refused.
+- **One wildcard certificate covers every page.** With a web domain a
+  participant's wallet and name service are `<unit>-wallet.<domain>` and
+  `<unit>-ans.<domain>`; up to 0.5.1 they were `<unit>.wallet.<domain>` and
+  `<unit>.ans.<domain>`, which a certificate for `*.<domain>` does not cover.
+  The names on `localhost` are unchanged. A front that takes the name of such a
+  page is refused.
+- **A server bundle packs files named by path**: `SetupBundle` takes a setup's
+  DARs, jars and web fronts by path as well as by coordinate, so no Maven
+  repository is needed. Up to 0.5.1 a path was refused. A program packs with
+  `SetupBundle.pack`.
+- **A server bundle says how to start it**: `instructions.md` at its top, for
+  the setup it holds, step by step.
+- **A person signs in at Raposza OIDC from another machine.** The entry point
+  serves the provider's sign-in and sign-out as `oidc.<domain>`; an app server
+  is given that address as `raposza.unit.oidc.browser-url`, and where its
+  sign-in returns as `raposza.unit.oidc.redirect-url`, which is registered at
+  the provider. A front named `oidc` is refused when the setup runs the
+  provider.
+- **A server install keeps PostgreSQL's programs in its own directory**,
+  `run/tmp`, open to the account that runs it alone. Up to 0.5.1 they were
+  under `/tmp`, where a server cleans away what is old and every account of the
+  machine could replace them.
+- **A newer server bundle can be unpacked over an install**: the start loads the
+  jars of that bundle only and runs its Canton. Up to 0.5.1 it loaded every jar
+  in `lib/`, the older LabNet's among them, and ran the Canton with the highest
+  file name.
+- **The ports an install may use are stated**, in the settings file LabNet
+  writes and in the README. The file named first ports up to 0.5.1 that a setup
+  is refused at. The README and a bundle's `instructions.md` say what SELinux
+  needs behind nginx.
+- **A guide from a workstation to a server**, `docs/workstation_to_server.md`:
+  packing, copying, settings, certificate, nginx, the service, and a newer
+  bundle.
+- **Two messages name no other product**: the notice that PQS cannot be
+  started (`PqsSpec.strNotice`) and the refusal of a snapshot written by
+  another PostgreSQL major.
 
 ## 0.5.1 - 2026-12-17
 

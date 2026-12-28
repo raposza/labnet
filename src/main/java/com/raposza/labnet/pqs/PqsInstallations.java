@@ -148,7 +148,7 @@ public final class PqsInstallations {
     }
 
 
-    /** An existing DPM root, in the Raposza settings file - the key Raposza Tech reads. */
+    /** An existing DPM root, in the Raposza settings file. */
     public static final String STR_KEY_DIR_DPM = "dir.dpm";
 
     /** A scribe jar by its full path, in the Raposza settings file; blank for none. */
@@ -159,12 +159,11 @@ public final class PqsInstallations {
 
 
     /**
-     * WITHOUT RAPOSZA TECH. The DPM root is `dir.dpm` of the Raposza settings
+     * FROM THE SETTINGS FILE. The DPM root is `dir.dpm` of the Raposza settings
      * file, then `DPM_HOME`, then `~/.dpm` - `%APPDATA%\dpm` on Windows, where
-     * the dotted literal found nothing and every PQS start ran the mock,
-     * raposza/tools#4. The jar of step 3 is `file.pqs` of the same file. Tech,
-     * which also finds the root from the launcher on PATH, builds its own with
-     * the public constructor.
+     * the dotted literal found nothing and every PQS start ran the mock.
+     * The jar of step 3 is `file.pqs` of the same file. A caller that finds
+     * the root in another way builds its own with the public constructor.
      *
      * @return the installations this machine and its settings describe
      */

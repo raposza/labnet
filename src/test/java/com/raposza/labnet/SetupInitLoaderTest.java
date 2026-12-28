@@ -77,7 +77,7 @@ class SetupInitLoaderTest {
     void aNetworkWithTheMarkerIsNotLoadedAgain() throws IOException, InterruptedException {
         Path fileMarker = dirTmp.resolve(SetupInit.STR_FILE_LOADED);
         assertNull(SetupInitLoader.strMarker(fileMarker));
-        Files.writeString(fileMarker, "source=pontes.init.json\nstate=loaded\n"
+        Files.writeString(fileMarker, "source=demo.init.json\nstate=loaded\n"
                 + "ended=2026-12-17T08\\:00\\:00Z\n");
         List<String> lstLine = new ArrayList<>();
 
@@ -86,7 +86,7 @@ class SetupInitLoaderTest {
                         SetupInit.parse(SetupInitTest.STR_FILE, SetupInitTest.SETUP), null,
                         fileMarker, "again.init.json"));
 
-        assertTrue(ex.getMessage().contains("pontes.init.json loaded 2026-12-17T08:00:00Z"),
+        assertTrue(ex.getMessage().contains("demo.init.json loaded 2026-12-17T08:00:00Z"),
                 ex.getMessage());
         assertTrue(ex.getMessage().contains("reset to fresh first"), ex.getMessage());
         assertTrue(lstLine.isEmpty(), lstLine.toString());

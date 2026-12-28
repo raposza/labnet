@@ -56,7 +56,7 @@ class SpliceInstallationsTest {
     }
 
 
-    /** `dir.splice` moves the bundles - todo.md A-45. */
+    /** `dir.splice` moves the bundles. */
     @Test
     void theRootFollowsTheSetting(@TempDir Path dirTmp) throws IOException {
         Path dirSet = dirTmp.resolve("corporate-splice");

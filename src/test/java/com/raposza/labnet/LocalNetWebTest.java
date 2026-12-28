@@ -155,7 +155,7 @@ class LocalNetWebTest {
 
 
     /**
-     * `todo.md` L-12: the request log rotates. With the ceiling at 300 B a few
+     * The request log rotates. With the ceiling at 300 B a few
      * requests move `web.log` to `web.log.1` and begin a new one, and the live
      * file never grows past the ceiling plus one line.
      */

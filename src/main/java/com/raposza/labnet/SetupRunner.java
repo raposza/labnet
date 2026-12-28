@@ -33,8 +33,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -78,6 +78,14 @@ import java.util.regex.Pattern;
  *
  * THE SAME OVER HTTP, {@link SetupControl}: the control interface and its
  * page, on loopback and behind the entry point as `labnet.<web.domain>`.
+ *
+ * A PERSON SIGNS IN FROM ANY MACHINE - ticket labnet-28, format 2, section 3:
+ * the provider's sign-in and sign-out are behind the entry point as
+ * `oidc.<web.domain>` ({@link #vhostIdentity}). An app server gets that
+ * address as `raposza.unit.oidc.browser-url`, and as
+ * `raposza.unit.oidc.redirect-url` where its own sign-in returns, which is
+ * registered at the provider. The issuer stays the loopback address. NOT RUN
+ * yet with the provider itself behind the entry point.
  *
  * SPLICE'S OWN PAGES STAND BEHIND THE ENTRY POINT TOO - his decision 6 of
  * 2026-12-15, one address for everything web: each participant's wallet
@@ -143,7 +151,8 @@ import java.util.regex.Pattern;
  * Generated 2026-12-15T18:50:57Z, the identity provider, users and DARs
  * 2026-12-16T06:24:47Z, format 2 and one app on its own 2026-12-16T06:35:41Z,
  * the provider's tokens on the participants and an app's own ledger user
- * 2026-12-16T12:40:29Z, reset to fresh and the init file 2026-12-17T07:43:39Z
+ * 2026-12-16T12:40:29Z, reset to fresh and the init file 2026-12-17T07:43:39Z,
+ * a person's sign-in 2026-12-23T20:33:11Z
  */
 public final class SetupRunner implements AutoCloseable {
 
@@ -160,7 +169,7 @@ public final class SetupRunner implements AutoCloseable {
     /**
      * A setup's default run directory is `setup-<name>` beside LabNet's own
      * `native-localnet`: a network founded on a setup's unit names is not the
-     * Sandbox's and must never share its directory.
+     * stock topology's and must never share its directory.
      */
     public static final String STR_PREFIX_RUN = "setup-";
 
@@ -243,6 +252,9 @@ public final class SetupRunner implements AutoCloseable {
 
     /** Splice's own pages behind the entry point; empty before the start. */
     private volatile List<LocalNetUi.Page> lstPageSplice = List.of();
+
+    /** Whose each page behind the entry point is; empty before the start. */
+    private volatile Map<String, String> mapRoleHost = Map.of();
 
     private volatile LocalNetWeb webEntry;
     private volatile SetupControl control;
@@ -341,7 +353,8 @@ public final class SetupRunner implements AutoCloseable {
             System.out.println("   --canton-jar runs THAT Canton instead of the newest in "
                     + CantonImage.STR_ENV_DIR);
             System.out.println("   --oidc-jar   runs THAT raposza-oidc-server app jar instead of"
-                    + " the newest in the local Maven repository");
+                    + " the newest in the local Maven repository, else Maven Central's "
+                    + SetupIdentity.STR_VERSION);
             System.out.println("   --web-bind   the address the pages listen on; default "
                     + LocalNetWeb.STR_BIND_DEFAULT);
             System.out.println("   --web-domain the domain every page's host name ends in, in"
@@ -371,17 +384,22 @@ public final class SetupRunner implements AutoCloseable {
             return ex.nExit();
         }
 
+        // BEFORE THE FIRST PROCESS: a signal during the start stops what it
+        // has started - StopHook, ticket labnet-25.
+        StopHook hook = StopHook.install("setup-stop", setupRunner::close);
         try {
             setupRunner.start();
         }
         catch (StackService_i.StartException ex) {
             System.out.println(ex.getMessage());
             setupRunner.close();
+            hook.remove();
             return ex.nExit();
         }
         catch (ProcessException ex) {
             System.out.println(ex.getMessage());
             setupRunner.close();
+            hook.remove();
             return 1;
         }
 
@@ -393,19 +411,13 @@ public final class SetupRunner implements AutoCloseable {
         }
         if (flagOnce) {
             setupRunner.close();
+            hook.remove();
             return 0;
         }
-        CountDownLatch latch = new CountDownLatch(1);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println();
-            System.out.println("--- stopping");
-            setupRunner.close();
-            latch.countDown();
-        }, "setup-stop"));
         System.out.println("=== " + setupRunner.setup.strName() + " is UP. Ctrl-C to stop. "
                 + STR_COMMANDS);
         setupRunner.startConsole();
-        latch.await();
+        hook.await();
         return N_RC_PARKED;
     }
 
@@ -442,7 +454,7 @@ public final class SetupRunner implements AutoCloseable {
      * @param flagFresh delete the run directory, the network included, first
      * @param strBindWeb the address the pages listen on, or null for loopback
      * @param fileJarOidc the raposza-oidc-server app jar, or null for the
-     *        newest in the local Maven repository
+     *        newest in the local Maven repository, else Maven Central's
      * @return a runner that has NOT been started
      * @throws IOException when the description file cannot be read
      * @throws IllegalArgumentException when the file, a jar, a DAR or a
@@ -485,7 +497,7 @@ public final class SetupRunner implements AutoCloseable {
      * @param flagFresh delete the run directory, the network included, first
      * @param strBindWeb the address the pages listen on, or null for loopback
      * @param fileJarOidc the raposza-oidc-server app jar, or null for the
-     *        newest in the local Maven repository
+     *        newest in the local Maven repository, else Maven Central's
      * @param strDomainWeb the domain in place of the file's `web.domain`, or
      *        null for the file's
      * @return a runner that has NOT been started
@@ -512,7 +524,7 @@ public final class SetupRunner implements AutoCloseable {
      * @param fileJarPinned a stock Canton jar, or null for the newest banked
      * @param flagFresh delete the run directory, the network included, first
      * @param fileJarOidc the raposza-oidc-server app jar, or null for the
-     *        newest in the local Maven repository
+     *        newest in the local Maven repository, else Maven Central's
      * @param install what is this install's own
      * @return a runner that has NOT been started
      * @throws IOException when the description file cannot be read
@@ -531,11 +543,15 @@ public final class SetupRunner implements AutoCloseable {
                     + " it names the run directory: " + setup.strName());
         String strBind = LocalNetWeb.strBindRequired(strBindWeb);
         requirePqsNamesFree(setup);
+        requireFrontsFree(setup);
         // LABNET'S LOGIN - ticket labnet-8: the install's settings file, or
         // the Raposza home's without one; a password is made when it has none.
         WebLogin webLogin = WebLogin.ofFile(install.file() != null ? install.file()
                 : WebLogin.fileHome(), System.out::println);
         webLogin.useDomain(setup.strDomainWeb());
+        if (isIdentityRun(setup))
+            webLogin.useHostOfAnyUser(LocalNetUi.strHostIn(SetupIdentity.STR_HOST_LABEL,
+                    setup.strDomainWeb()));
         // EVERY COORDINATE BEFORE ANYTHING ELSE - the format's section 7: a
         // setup with one that cannot be fetched is refused here.
         for (String strLine : SetupArtifacts.lstFetch(setup)) {
@@ -563,13 +579,7 @@ public final class SetupRunner implements AutoCloseable {
         String strIssuer = null;
         Map<String, String> mapSecretClient = new LinkedHashMap<>();
         if (isIdentityRun(setup)) {
-            Path fileJarIdentity = SetupIdentity.fileJarFound(fileJarOidc);
-            if (fileJarIdentity == null)
-                throw new IllegalArgumentException(fileJarOidc != null
-                        ? "no Raposza OIDC jar at " + fileJarOidc
-                        : "no raposza-oidc-server-*-app.jar in the local Maven repository"
-                                + " (com.raposza.oidc:raposza-oidc-server, classifier app);"
-                                + " name one with --oidc-jar");
+            Path fileJarIdentity = SetupIdentity.fileJar(fileJarOidc, System.out::println);
             int nPortOidc = SetupPorts.nPortOidc(install.nPortFirst());
             strIssuer = SetupIdentity.strIssuer(nPortOidc);
             for (SetupDescription.Unit unit : setup.lstUnit()) {
@@ -589,17 +599,24 @@ public final class SetupRunner implements AutoCloseable {
                     throw new IllegalArgumentException("no standalone app may be named "
                             + SetupIdentity.STR_NAME + ": the identity provider runs under it");
             }
-            appIdentity = new JarApp(SetupIdentity.spec(fileJarIdentity, dirRun, nPortOidc));
+            appIdentity = new JarApp(SetupIdentity.spec(fileJarIdentity, dirRun, nPortOidc,
+                    install.memory()));
         }
 
         List<AppSpec> lstSpec = lstSpec(setup, portsNode, portsApp, dirRun,
-                SetupSecrets.file(setup.strName()), strIssuer, mapSecretClient);
+                SetupSecrets.file(setup.strName()), strIssuer, mapSecretClient,
+                strHost -> LocalNetUi.strOrigin(install.strSchemePublic(), strHost,
+                        install.nPortSeen(portsApp.nPortEntry())));
         for (AppSpec spec : lstSpec) {
             if (!Files.isRegularFile(spec.fileJar()))
                 throw new IllegalArgumentException(spec.strName() + ": no jar at "
                         + spec.fileJar());
         }
         List<LocalNetUi.Site> lstSite = lstSiteEntry(setup, portsApp, true);
+        // AN INSTALL'S OWN FILE names this setup's pages. The Raposza home's
+        // serves every setup of the machine, so it may name another's.
+        if (install.file() != null)
+            requirePagesKnown(webLogin, setup, lstSite);
 
         // THE PROVIDER'S TOKENS ON THE PARTICIPANTS, the splice apps left
         // alone - the class comment.
@@ -611,12 +628,14 @@ public final class SetupRunner implements AutoCloseable {
                 flagFresh, false, true, portsNode, auth);
         runner.useWebHosting(setup.strDomainWeb(), strBind);
         runner.useWebLogin(webLogin);
+        runner.useMemory(install.memory());
         // THE NETWORK OF A SNAPSHOT CYCLE: the same one, never fresh.
         Supplier<LocalNetRunner> factoryRunner = () -> {
             LocalNetRunner runnerNext = LocalNetRunner.of(setup.strSplice(), dirRun,
                     fileJarPinned, false, false, true, portsNode, auth);
             runnerNext.useWebHosting(setup.strDomainWeb(), strBind);
             runnerNext.useWebLogin(webLogin);
+            runnerNext.useMemory(install.memory());
             return runnerNext;
         };
         return new SetupRunner(setup, portsApp, runner,
@@ -624,6 +643,124 @@ public final class SetupRunner implements AutoCloseable {
                 strBind, appIdentity, mapSecretClient, factoryRunner, install.nPortFirst(),
                 install.nPortUiFirst(), webLogin, install.strSchemePublic(),
                 install.nPortPublic());
+    }
+
+
+    /**
+     * A FRONT NAMED AS A PARTICIPANT'S WALLET OR NAME SERVICE refuses the
+     * start: the front would be served in its place, and that participant's
+     * page could not be reached behind the entry point.
+     *
+     * @param setup the setup, on the domain it is served under
+     * @throws IllegalArgumentException when there is one
+     */
+    static void requireFrontsFree(SetupDescription setup) {
+        String strDomain = setup.strDomainWeb();
+        Map<String, String> mapPage = new LinkedHashMap<>();
+        for (String strRole : setup.lstRole()) {
+            if (strRole.isEmpty())
+                continue;
+            mapPage.put(LocalNetUi.strHostRole(strRole,
+                    LocalNetUi.strHostIn(LocalNetUi.STR_LABEL_WALLET, strDomain)),
+                    strRole + "'s wallet");
+            if (!LocalNetPorts.STR_ROLE_SV.equals(strRole))
+                mapPage.put(LocalNetUi.strHostRole(strRole,
+                        LocalNetUi.strHostIn(LocalNetUi.STR_LABEL_ANS, strDomain)),
+                        strRole + "'s name service");
+        }
+        if (isIdentityRun(setup))
+            mapPage.put(LocalNetUi.strHostIn(SetupIdentity.STR_HOST_LABEL, strDomain),
+                    "the identity provider's sign-in page");
+        List<SetupDescription.Front> lstFront = new ArrayList<>();
+        for (SetupDescription.Unit unit : setup.lstUnit()) {
+            lstFront.add(unit.front());
+        }
+        for (SetupDescription.Standalone standalone : setup.lstStandalone()) {
+            lstFront.add(standalone.front());
+        }
+        for (SetupDescription.Front front : lstFront) {
+            if (front == null)
+                continue;
+            String strPage = mapPage.get(LocalNetUi.strHostIn(front.strHost(), strDomain));
+            if (strPage != null)
+                throw new IllegalArgumentException("web.host " + front.strHost() + " is "
+                        + strPage + ": no front may take it");
+        }
+    }
+
+
+    /**
+     * A USER STATED FOR A PAGE THE SETUP DOES NOT HAVE refuses the start: the
+     * page it was meant for would open to `login.user` instead.
+     *
+     * @param login the install's login
+     * @param setup the setup
+     * @param lstSite the entry point's fronts
+     * @throws IllegalArgumentException when there is one
+     */
+    static void requirePagesKnown(WebLogin login, SetupDescription setup,
+            List<LocalNetUi.Site> lstSite) {
+        Set<String> setKnown = new LinkedHashSet<>();
+        for (LocalNetUi.Site site : lstSite) {
+            for (LocalNetUi.Vhost vhost : site.lstVhost()) {
+                setKnown.add(vhost.strHost().substring(0, vhost.strHost().indexOf('.')));
+            }
+        }
+        setKnown.addAll(setup.lstRole());
+        setKnown.add(LocalNetUi.STR_LABEL_SV);
+        setKnown.add(LocalNetUi.STR_LABEL_SCAN);
+        for (String strPage : login.lstPage()) {
+            if (!setKnown.contains(strPage))
+                throw new IllegalArgumentException(login.fileSource() + ": "
+                        + WebLogin.strKeyUser(strPage) + " names no page of the setup; its pages"
+                        + " are " + String.join(", ", setKnown));
+        }
+    }
+
+
+    /**
+     * WHOSE EACH PAGE BEHIND THE ENTRY POINT IS: a unit's front is the
+     * unit's, a page of Splice's the participant's whose site it was taken
+     * from - {@link #lstVhostSplice}, the first that has the host. A
+     * standalone app's page and the control interface's are nobody's.
+     *
+     * @param setup the setup
+     * @param lstVhostFront the fronts, the control interface's included
+     * @param lstSiteSplice the bundle's sites
+     * @return a page's host to its participant
+     */
+    static Map<String, String> mapRoleOfHost(SetupDescription setup,
+            List<LocalNetUi.Vhost> lstVhostFront, List<LocalNetUi.Site> lstSiteSplice) {
+        Map<String, String> mapOut = new LinkedHashMap<>();
+        Set<String> setHost = new LinkedHashSet<>();
+        for (LocalNetUi.Vhost vhost : lstVhostFront) {
+            setHost.add(vhost.strHost());
+        }
+        for (SetupDescription.Unit unit : setup.lstUnit()) {
+            if (unit.front() != null)
+                mapOut.put(LocalNetUi.strHostIn(unit.front().strHost(), setup.strDomainWeb()),
+                        unit.strName());
+        }
+        for (LocalNetUi.Site site : lstSiteSplice) {
+            for (LocalNetUi.Vhost vhost : site.lstVhost()) {
+                if (setHost.add(vhost.strHost()))
+                    mapOut.put(vhost.strHost(), site.strRole());
+            }
+        }
+        return mapOut;
+    }
+
+
+    /**
+     * @param strOrigin where a browser opens the front
+     * @param account who opens it
+     * @return the front's line of the summary: its user, and the password
+     *         when the file stated it
+     */
+    static String strLineFront(String strOrigin, WebLogin.Account account) {
+        String strPassword = account.strPasswordShown();
+        return "  front  " + strOrigin + "  user " + account.strUser()
+                + (strPassword == null ? "" : "  password " + strPassword);
     }
 
 
@@ -681,6 +818,30 @@ public final class SetupRunner implements AutoCloseable {
     static List<AppSpec> lstSpec(SetupDescription setup, LocalNetPorts portsNode,
             SetupPorts portsApp, Path dirRun, Path fileSecrets, String strIssuer,
             Map<String, String> mapSecretClient) {
+        return lstSpec(setup, portsNode, portsApp, dirRun, fileSecrets, strIssuer,
+                mapSecretClient, null);
+    }
+
+
+    /**
+     * The same, with the two addresses for a person's sign-in.
+     *
+     * @param setup the setup
+     * @param portsNode the numbering its participants bind
+     * @param portsApp where its apps listen
+     * @param dirRun the run directory
+     * @param fileSecrets the setup's secrets file
+     * @param strIssuer the identity provider's issuer, or null for none
+     * @param mapSecretClient an app server's name to the secret of its client
+     * @param originPublic a page's host name to its origin as a browser opens
+     *        it, or null to wire neither address
+     * @return the specs, standalone apps first, each group in file order
+     * @throws IllegalArgumentException when a secret's reference does not
+     *         resolve
+     */
+    static List<AppSpec> lstSpec(SetupDescription setup, LocalNetPorts portsNode,
+            SetupPorts portsApp, Path dirRun, Path fileSecrets, String strIssuer,
+            Map<String, String> mapSecretClient, UnaryOperator<String> originPublic) {
         List<AppSpec> lstOut = new ArrayList<>();
         for (SetupDescription.Standalone standalone : setup.lstStandalone()) {
             lstOut.add(spec(standalone.strName(), standalone.app(), new LinkedHashMap<>(),
@@ -721,6 +882,15 @@ public final class SetupRunner implements AutoCloseable {
                     mapApp.put("raposza.unit.oidc.audience",
                             SetupIdentity.strAudience(setup.strName()));
                     mapApp.put("raposza.unit.oidc.client-id", strApp);
+                    if (originPublic != null) {
+                        mapApp.put("raposza.unit.oidc.browser-url",
+                                originPublic.apply(LocalNetUi.strHostIn(
+                                        SetupIdentity.STR_HOST_LABEL, setup.strDomainWeb())));
+                        String strRedirect = strUrlRedirect(unit, strApp,
+                                setup.strDomainWeb(), originPublic);
+                        if (strRedirect != null)
+                            mapApp.put("raposza.unit.oidc.redirect-url", strRedirect);
+                    }
                     String strSecret = mapSecretClient.get(strApp);
                     if (strSecret != null)
                         mapEnv.put(SetupIdentity.STR_ENV_CLIENT_SECRET, strSecret);
@@ -864,6 +1034,7 @@ public final class SetupRunner implements AutoCloseable {
             runner.useClusterPrepare(dirPgData -> startIdentity());
         runner.start();
         provision();
+        requireNotClosed();
         if (supervisor != null) {
             supervisor.addOutputListener(this::log);
             System.out.println("Starting apps: " + String.join(", ", supervisor.lstStartOrder()));
@@ -882,6 +1053,7 @@ public final class SetupRunner implements AutoCloseable {
         if (!lstSiteEntry.isEmpty()) {
             LocalNetWeb web = new LocalNetWeb(strBind, dirRun, lstSiteServed(),
                     dirRun.resolve(STR_FILE_LOG_ENTRY), webLogin);
+            web.useRoleOfHost(mapRoleHost);
             web.start();
             webEntry = web;
             // A STOP THAT LANDED MEANWHILE has passed the entry point
@@ -902,9 +1074,25 @@ public final class SetupRunner implements AutoCloseable {
      * @throws ProcessException when it does not come up
      */
     private void startIdentity() {
+        requireNotClosed();
         appIdentity.addOutputListener(strLine -> log(SetupIdentity.STR_NAME, strLine));
         System.out.println("Starting " + SetupIdentity.STR_NAME);
         appIdentity.startAndAwait(TIMEOUT_APP);
+        // A STOP THAT LANDED BETWEEN THE CHECK AND THE START has passed the
+        // provider already and will not come back for it.
+        if (isClosed())
+            appIdentity.stop(TIMEOUT_STOP);
+        requireNotClosed();
+    }
+
+
+    /**
+     * @throws ProcessException when this setup has been stopped: a start in
+     *         another thread starts nothing more
+     */
+    private void requireNotClosed() {
+        if (isClosed())
+            throw new ProcessException("a stop was asked for meanwhile");
     }
 
 
@@ -922,8 +1110,11 @@ public final class SetupRunner implements AutoCloseable {
         List<LocalNetUi.Site> lstSiteSplice = runner.lstSiteWebOn(site.nPort(),
                 strSchemePublic, nPortPublic);
         List<LocalNetUi.Vhost> lstVhost = new ArrayList<>(site.lstVhost());
+        if (appIdentity != null)
+            lstVhost.add(vhostIdentity(setup.strDomainWeb(), nPortOidc(), nPortControl()));
         List<LocalNetUi.Vhost> lstAdded = lstVhostSplice(lstSiteSplice, runner.dirWebUis(),
                 lstVhost);
+        mapRoleHost = Map.copyOf(mapRoleOfHost(setup, site.lstVhost(), lstSiteSplice));
         lstVhost.addAll(lstAdded);
         Set<String> setUrl = new LinkedHashSet<>();
         for (LocalNetUi.Vhost vhost : lstAdded) {
@@ -937,6 +1128,30 @@ public final class SetupRunner implements AutoCloseable {
         }
         lstPageSplice = List.copyOf(lstPage);
         return List.of(new LocalNetUi.Site(site.strRole(), site.nPort(), null, lstVhost));
+    }
+
+
+    /**
+     * THE IDENTITY PROVIDER'S PAGE, `oidc.<web.domain>`: its sign-in and its
+     * sign-out, each by its exact path, and the design files the sign-in page
+     * loads, which are the control interface's. EVERYTHING ELSE IS 404: the
+     * provider publishes its private keys, lists its users and mints any token
+     * for whoever reaches it.
+     *
+     * @param strDomain what the pages' names end in
+     * @param nPortOidc where the provider listens
+     * @param nPortControl where the control interface listens
+     * @return the page
+     */
+    static LocalNetUi.Vhost vhostIdentity(String strDomain, int nPortOidc, int nPortControl) {
+        return new LocalNetUi.Vhost(
+                LocalNetUi.strHostIn(SetupIdentity.STR_HOST_LABEL, strDomain), null, null,
+                List.of(new LocalNetUi.Route(SetupIdentity.STR_PATH_AUTHORIZE,
+                        strUrl(nPortOidc), true),
+                        new LocalNetUi.Route(SetupIdentity.STR_PATH_LOGOUT,
+                                strUrl(nPortOidc), true),
+                        new LocalNetUi.Route("/raposza", strUrl(nPortControl))),
+                false);
     }
 
 
@@ -1869,10 +2084,15 @@ public final class SetupRunner implements AutoCloseable {
             String strSecret = mapSecretClient.get(app.strName());
             if (strSecret == null)
                 continue;
-            identity.putClient(app.strName(), strSecret, lstRedirect);
+            List<String> lstRedirectApp = new ArrayList<>(lstRedirect);
+            String strRedirect = strUrlRedirect(unit, app.strName(), setup.strDomainWeb(),
+                    this::strOriginPublic);
+            if (strRedirect != null)
+                lstRedirectApp.add(strRedirect);
+            identity.putClient(app.strName(), strSecret, lstRedirectApp);
             System.out.println("  client " + strUnit + "  " + app.strName()
-                    + "  at Raposza OIDC: registered, "
-                    + (lstRedirect.isEmpty() ? "no redirect" : String.join(" ", lstRedirect)));
+                    + "  at Raposza OIDC: registered, " + (lstRedirectApp.isEmpty()
+                            ? "no redirect" : String.join(" ", lstRedirectApp)));
         }
     }
 
@@ -1887,10 +2107,12 @@ public final class SetupRunner implements AutoCloseable {
      */
     private void startPqs(String strUnit) {
         String strName = SetupPqs.strName(strUnit);
-        PqsSpec spec = SetupPqs.spec(SetupPqs.strCantonLine(runner.fileJarCanton()), strUnit);
+        PqsSpec spec = SetupPqs.spec(SetupPqs.strCantonLine(runner.fileJarCanton()), strUnit)
+                .withHeapMb(runner.memory().nHeapPqs());
         runner.ensureDatabase(spec.databaseName());
         ScribeProcess proc = SetupPqs.process(spec, runner.ports(), strUnit,
                 dirRun.resolve(STR_DIR_APPS).resolve(strName));
+        proc.useProcessors(runner.memory().nProcessor());
         proc.addOutputListener(strLine -> log(strName, strLine));
         System.out.println("  pqs    " + strUnit + "  " + spec.describe());
         if (!spec.isReal() && spec.strWhyMock() != null)
@@ -1899,7 +2121,11 @@ public final class SetupRunner implements AutoCloseable {
         synchronized (mapPqs) {
             mapPqs.put(strUnit, proc);
         }
+        requireNotClosed();
         proc.start();
+        if (isClosed())
+            proc.stop(TIMEOUT_STOP);
+        requireNotClosed();
         if (!proc.awaitReady(spec.timeoutReady()))
             throw new ProcessException("the PQS of " + strUnit + " did not report ready in "
                     + spec.timeoutReady().toSeconds() + " s; its log is "
@@ -1968,6 +2194,36 @@ public final class SetupRunner implements AutoCloseable {
 
 
     /**
+     * WHERE AN APP SERVER'S OWN SIGN-IN RETURNS - format 2, section 3: its
+     * front, then the first prefix that is forwarded to it, then
+     * {@link SetupIdentity#STR_PATH_CALLBACK}.
+     *
+     * @param unit the app's unit
+     * @param strApp the app server
+     * @param strDomain what the pages' names end in
+     * @param originPublic a page's host name to its origin as a browser opens
+     *        it
+     * @return the address, or null when nothing is forwarded to the app
+     */
+    static String strUrlRedirect(SetupDescription.Unit unit, String strApp, String strDomain,
+            UnaryOperator<String> originPublic) {
+        if (unit.front() == null)
+            return null;
+        for (Map.Entry<String, String> entry : unit.front().mapForward().entrySet()) {
+            if (!strApp.equals(entry.getValue()))
+                continue;
+            String strPrefix = entry.getKey();
+            while (strPrefix.endsWith("/")) {
+                strPrefix = strPrefix.substring(0, strPrefix.length() - 1);
+            }
+            return originPublic.apply(LocalNetUi.strHostIn(unit.front().strHost(), strDomain))
+                    + strPrefix + SetupIdentity.STR_PATH_CALLBACK;
+        }
+        return null;
+    }
+
+
+    /**
      * @param strHost a page's host name
      * @return its origin as a browser opens it: the install's
      *         `web.public.scheme` and `web.public.port`, by default http on
@@ -1987,21 +2243,27 @@ public final class SetupRunner implements AutoCloseable {
         List<String> lstOut = new ArrayList<>();
         lstOut.add("=== setup " + setup.strName() + ", Splice " + setup.strSplice());
         lstOut.add("--- participants: " + String.join(", ", runner.ports().lstRoleLive()));
-        lstOut.add("  login  every page asks for LabNet's login: user " + webLogin.strUser()
-                + ", the password in " + webLogin.fileSource());
+        lstOut.add("  login  " + webLogin.strSummary());
         if (appIdentity != null) {
             lstOut.add("  oidc   " + SetupIdentity.strIssuer(nPortOidc()) + "/ui  "
                     + SetupIdentity.STR_ADMIN_USER + " / " + SetupIdentity.STR_PASSWORD + "  "
                     + dirRun.resolve(STR_DIR_APPS).resolve(SetupIdentity.STR_NAME)
                             .resolve(STR_FILE_LOG_APP));
+            lstOut.add("  oidc   " + strOriginPublic(LocalNetUi.strHostIn(
+                    SetupIdentity.STR_HOST_LABEL, setup.strDomainWeb()))
+                    + "  a person's sign-in and sign-out only");
         }
         for (LocalNetUi.Site site : lstSiteEntry) {
             for (LocalNetUi.Vhost vhost : site.lstVhost()) {
-                lstOut.add("  front  " + strOriginPublic(vhost.strHost()));
+                lstOut.add(strLineFront(strOriginPublic(vhost.strHost()), webLogin
+                        .accountOf(vhost.strHost(), mapRoleHost.get(vhost.strHost()))));
             }
         }
         for (LocalNetUi.Page page : lstPageSplice) {
-            lstOut.add("  page   " + page.strUrl() + "  " + page.strTitle());
+            WebLogin.Account account = webLogin.accountOf(
+                    String.valueOf(URI.create(page.strUrl()).getHost()), page.strRole());
+            lstOut.add("  page   " + page.strUrl() + "  " + page.strTitle()
+                    + (account.flagOwn() ? "  user " + account.strUser() : ""));
         }
         for (String strUnit : mapPqsNow().keySet()) {
             lstOut.add("  pqs    " + strUnit + "  "

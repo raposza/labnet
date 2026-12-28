@@ -36,7 +36,7 @@ class SetupSecretsTest {
 
     @Test
     void aReferenceIsResolvedFromTheFile() throws IOException {
-        Path file = dirTmp.resolve("pontes.properties");
+        Path file = dirTmp.resolve("demo.properties");
         Files.writeString(file, "intermediary/some-secret=s3cr3t\n");
 
         Map<String, String> mapEnv = SetupSecrets.mapEnv(file, "intermediary",
@@ -48,7 +48,7 @@ class SetupSecretsTest {
 
     @Test
     void aReferenceTheFileDoesNotHaveIsRefused() throws IOException {
-        Path file = dirTmp.resolve("pontes.properties");
+        Path file = dirTmp.resolve("demo.properties");
         Files.writeString(file, "intermediary/other=s3cr3t\n");
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
@@ -62,7 +62,7 @@ class SetupSecretsTest {
 
     @Test
     void noSecretNeedsNoFile() {
-        assertTrue(SetupSecrets.mapEnv(dirTmp.resolve("absent.properties"), "pontes-mock",
+        assertTrue(SetupSecrets.mapEnv(dirTmp.resolve("absent.properties"), "demo-mock",
                 Map.of()).isEmpty());
     }
 }

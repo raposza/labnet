@@ -62,9 +62,11 @@ import com.sun.net.httpserver.HttpServer;
  * answers its form on every host and refuses a request without a session;
  * only a CORS preflight, which a browser sends without cookies, is answered
  * before it. The session cookie is not passed on to what is forwarded to.
+ * WHOSE A PAGE IS, is asked of the page that is SERVED, never of the Host a
+ * request names: an unmatched one reaches the first page - labnet-23.
  *
  * Author Claude/bentzn
- * Login 2026-12-17T07:00:17Z
+ * Login 2026-12-17T07:00:17Z, a user per page 2026-12-22T19:55:25Z
  */
 public final class LocalNetWeb implements AutoCloseable {
 
@@ -75,9 +77,9 @@ public final class LocalNetWeb implements AutoCloseable {
     private static final Duration TIMEOUT_UP = Duration.ofSeconds(30);
 
     /**
-     * WHERE THE REQUEST LOG ROTATES - `todo.md` L-12, 10 MB. The SV UI polls
-     * three endpoints at about 1 Hz, some three lines a second per open tab
-     * (D-584), so a window left open for a day writes tens of MB. At this size
+     * WHERE THE REQUEST LOG ROTATES, 10 MB. The SV UI polls
+     * three endpoints at about 1 Hz, some three lines a second per open tab,
+     * so a window left open for a day writes tens of MB. At this size
      * the file is moved to `web.log.1`, replacing the previous one, and a new
      * one is begun: at most two files, 20 MB, whatever the uptime.
      */
@@ -123,6 +125,9 @@ public final class LocalNetWeb implements AutoCloseable {
 
     /** LabNet's login; null only where a test serves without one. */
     private final WebLogin login;
+
+    /** Host to participant, or null where each site is one participant's. */
+    private volatile Map<String, String> mapRoleHost;
     private final Path dirWebUis;
     private final List<LocalNetUi.Site> lstSite;
     private final Path fileLog;
@@ -195,6 +200,30 @@ public final class LocalNetWeb implements AutoCloseable {
         this.dirWebUis = dirWebUis.toAbsolutePath().normalize();
         this.lstSite = List.copyOf(lstSite);
         this.fileLog = fileLog == null ? null : fileLog.toAbsolutePath().normalize();
+    }
+
+
+    /**
+     * FOR A PORT THAT SERVES SEVERAL PARTICIPANTS' PAGES, the entry point:
+     * whose each page is, for {@link WebLogin#accountOf}. Called before
+     * {@link #start}.
+     *
+     * @param mapRole a page's host to its participant; a host that is not
+     *        there belongs to none
+     */
+    void useRoleOfHost(Map<String, String> mapRole) {
+        mapRoleHost = Map.copyOf(mapRole);
+    }
+
+
+    /**
+     * @param site the site a request arrived on
+     * @param vhost the page that answers it
+     * @return the participant the page belongs to, or null for none
+     */
+    private String strRole(LocalNetUi.Site site, LocalNetUi.Vhost vhost) {
+        Map<String, String> mapRole = mapRoleHost;
+        return mapRole == null ? site.strRole() : mapRole.get(vhost.strHost());
     }
 
 
@@ -443,7 +472,7 @@ public final class LocalNetWeb implements AutoCloseable {
 
     /**
      * THE UNRESOLVED NAMES ARE NOT NORMALLY A BLOCKER, and saying so flatly
-     * cost W-7 a week of pages nobody opened. lstHostUnresolved asks the OS
+     * cost a week of pages nobody opened. lstHostUnresolved asks the OS
      * resolver, which is the one caller a browser is not: Chrome, Edge and
      * Firefox hardcode every *.localhost name to 127.0.0.1 per RFC 6761 and
      * never issue the query. On Windows the OS resolver refuses them all, on
@@ -626,15 +655,19 @@ public final class LocalNetWeb implements AutoCloseable {
                 exchange.sendResponseHeaders(204, -1);
                 return;
             }
-            if (login != null && login.isPath(strPath)) {
-                strKind = "login";
-                login.handle(exchange);
-                return;
-            }
-            if (login != null && !login.isSignedIn(exchange.getRequestHeaders())) {
-                strKind = "refused, not signed in";
-                login.refuse(exchange);
-                return;
+            if (login != null) {
+                WebLogin.Account account = login.accountOf(vhost.strHost(),
+                        strRole(site, vhost));
+                if (login.isPath(strPath)) {
+                    strKind = "login";
+                    login.handle(exchange, account);
+                    return;
+                }
+                if (!login.isSignedIn(exchange.getRequestHeaders(), account)) {
+                    strKind = "refused, not signed in";
+                    login.refuse(exchange);
+                    return;
+                }
             }
 
             if (vhost.strConfigJs() != null && "/config.js".equals(strPath)) {
@@ -644,7 +677,8 @@ public final class LocalNetWeb implements AutoCloseable {
                 return;
             }
 
-            LocalNetUi.Route route = route(vhost, strPath);
+            LocalNetUi.Route route = route(vhost, strPath,
+                    exchange.getRequestURI().getRawPath());
             if (route != null) {
                 strKind = "proxy " + route.strUpstream();
                 proxy(exchange, route);
@@ -707,7 +741,7 @@ public final class LocalNetWeb implements AutoCloseable {
 
 
     /**
-     * `web.log` BECOMES `web.log.1` AND A NEW ONE IS BEGUN - `todo.md` L-12.
+     * `web.log` BECOMES `web.log.1` AND A NEW ONE IS BEGUN.
      * The window's tail reads the path again on every poll and restarts at 0
      * when the file is shorter than where it was, so it follows the new file
      * without being told.
@@ -800,13 +834,21 @@ public final class LocalNetWeb implements AutoCloseable {
 
     /**
      * Longest prefix wins, which is how nginx picks between two `location`
-     * blocks that both match.
+     * blocks that both match. AN EXACT ROUTE IS COMPARED WITH THE PATH AS IT
+     * WAS SENT, which is what is forwarded.
      *
+     * @param strPath the request's path, decoded
+     * @param strPathRaw the same as it was sent
      * @return the route for this path, or null when none matches
      */
-    private LocalNetUi.Route route(LocalNetUi.Vhost vhost, String strPath) {
+    private LocalNetUi.Route route(LocalNetUi.Vhost vhost, String strPath, String strPathRaw) {
         LocalNetUi.Route routeBest = null;
         for (LocalNetUi.Route route : vhost.lstRoute()) {
+            if (route.flagExact()) {
+                if (route.strPrefix().equals(strPathRaw))
+                    return route;
+                continue;
+            }
             if (!strPath.equals(route.strPrefix()) && !strPath.startsWith(route.strPrefix() + "/")
                     && !"/".equals(route.strPrefix()))
                 continue;
@@ -880,7 +922,7 @@ public final class LocalNetWeb implements AutoCloseable {
             }
         }
         // THE BODY IS STREAMED, NOT READ WHOLE FIRST - his screenshot of
-        // 2026-12-15: pontes-mock's live log is a server-sent event stream,
+        // 2026-12-15: an app's live log can be a server-sent event stream,
         // which never ends, so a proxy that waited for the end forwarded
         // nothing and the page stayed on "connecting". A length the upstream
         // states is passed on; without one the answer is chunked, and every

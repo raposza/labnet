@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
  *
  * `reltuples` is a planner statistic and is -1 until the table is analysed,
  * which on a table that has just received its first row it has not been. The
- * counts here are small by construction - a sandbox that has run for two
+ * counts here are small by construction - a network that has run for two
  * minutes - so the exact count is affordable and the estimate would be wrong in
  * exactly the case that matters.
  *

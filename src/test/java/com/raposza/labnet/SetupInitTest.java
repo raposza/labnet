@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Test;
  */
 class SetupInitTest {
 
-    /** Two units of the Pontes setup, each with the description's `operator`. */
-    static final SetupDescription SETUP = new SetupDescription(Path.of("pontes.labnet.json"),
-            "pontes", "0.11.0", "pontes.local", "raposza-oidc", List.of(
+    /** Two units of the demo setup, each with the description's `operator`. */
+    static final SetupDescription SETUP = new SetupDescription(Path.of("demo.labnet.json"),
+            "demo", "0.11.0", "demo.local", "raposza-oidc", List.of(
                     new SetupDescription.Unit("seller", 1, "deliverable", false, List.of(),
                             List.of("operator"), List.of(new SetupDescription.App("seller-app",
                                     Path.of("/apps/seller-app.jar"), "/actuator/health",
@@ -50,7 +50,7 @@ class SetupInitTest {
               ],
               "steps": [
                 { "unit": "intermediary", "user": "registrar",
-                  "create": "#raposza-token-registry:Registry:Registry",
+                  "create": "#demo-registry:Registry:Registry",
                   "args": { "admin": "@registry", "note": "@@as written",
                             "owners": ["@seller/operator", "@alice"] },
                   "label": "registry" },
@@ -117,7 +117,7 @@ class SetupInitTest {
         assertRefused("no unit buyer in the setup",
                 STR_FILE.replace("{ \"unit\": \"seller\", \"hint\"", "{ \"unit\": \"buyer\", \"hint\""));
         assertRefused("create is #<package name>:<Module>:<Entity>",
-                STR_FILE.replace("#raposza-token-registry:Registry:Registry", "Registry"));
+                STR_FILE.replace("#demo-registry:Registry:Registry", "Registry"));
         assertRefused("format: 1 is the one read", STR_FILE.replace("\"format\": 1", "\"format\": 2"));
         assertRefused("extra is not a key of format 1", "{\"format\": 1, \"extra\": []}");
         assertRefused("not JSON", "parties: none");

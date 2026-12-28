@@ -6,8 +6,6 @@
   Generated 2026-12-10T09:49:02Z, Maven Central 2026-12-13T17:20:17Z
 
   LabNet - DA's Splice LocalNet topology run natively, without Docker.
-  Formerly LocalNetND, moved out of Raposza Tech's raposza-runtime -
-  AGENTS.md section 2.
 
   Every dependency version, every plugin version, every dependency forced
   into a plugin and the supply-chain rule are raposza-runtime 0.8.0's set,
@@ -23,7 +21,7 @@
 
   2026-12-16T13:16:10Z, his word "We should use the Design": raposza-design,
   the tokens, fonts and logo the control page is drawn with. 0.4.0, the
-  version on Maven Central, as Raposza Tech has it.
+  version on Maven Central.
 
   MAVEN CENTRAL IS THE TARGET (MAVEN.md, Publishing to Maven Central): the
   metadata Central requires is below the description, and the source,
@@ -36,7 +34,7 @@
 
     <groupId>com.raposza</groupId>
     <artifactId>raposza-labnet</artifactId>
-    <version>0.5.1</version>
+    <version>0.5.2</version>
     <packaging>jar</packaging>
     <name>raposza-labnet</name>
     <description>DA's Splice LocalNet topology run natively, without Docker: embedded PostgreSQL, stock Canton, the Splice node and its web UIs in one process</description>
@@ -73,7 +71,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
         <!-- SandboxPostgres, StackService_i, PortClass and RaposzaHome, from
-             the motherspace raposza/infra/runtime, on Maven Central. -->
+             the motherspace raposza/infra/runtime. A public release takes a
+             version that is on Maven Central; a candidate, -rc, is in his own
+             Maven repository only. -->
         <raposza.runtime.version>0.10.0</raposza.runtime.version>
         <!-- raposza-runtime's version. The class is also inside the canton
              jar at runtime; the two must not diverge. -->
@@ -361,7 +361,8 @@
                 </configuration>
                 <dependencies>
                     <!-- plexus-utils 3.6.1: CVE-2025-67030. httpclient5
-                         5.6.3: CVE-2026-64607. httpcore5 and httpcore5-h2
+                         5.6.4: CVE-2026-64607 and CVE-2026-71290
+                         (GHSA-72q8-9rgw-5g6j). httpcore5 and httpcore5-h2
                          5.4.3: CVE-2026-54399, CVE-2026-54428. -->
                     <dependency>
                         <groupId>org.codehaus.plexus</groupId>
@@ -371,7 +372,7 @@
                     <dependency>
                         <groupId>org.apache.httpcomponents.client5</groupId>
                         <artifactId>httpclient5</artifactId>
-                        <version>5.6.3</version>
+                        <version>5.6.4</version>
                     </dependency>
                     <dependency>
                         <groupId>org.apache.httpcomponents.core5</groupId>
@@ -441,7 +442,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
-                    <!-- SUPPLY CHAIN, as Tech's platform: no repository in
+                    <!-- SUPPLY CHAIN: no repository in
                          this pom, every lifecycle plugin with a stated
                          version, no dependency version that moves on its
                          own. Tightened, never weakened to make a build

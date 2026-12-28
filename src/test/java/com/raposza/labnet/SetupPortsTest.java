@@ -27,7 +27,7 @@ class SetupPortsTest {
 
 
     private SetupDescription setupExample() throws IOException {
-        Path file = dirTmp.resolve("pontes.labnet.json");
+        Path file = dirTmp.resolve("demo.labnet.json");
         Files.writeString(file, SetupDescriptionTest.STR_EXAMPLE);
         return SetupDescription.read(file);
     }
@@ -60,8 +60,8 @@ class SetupPortsTest {
         // 30010 + 250 the identity provider, then the standalone apps, then
         // the unit's app servers, each in file order.
         assertEquals(30260, SetupPorts.nPortOidc());
-        assertEquals(30261, ports.nPortApp("pontes-bridge"));
-        assertEquals(30262, ports.nPortApp("pontes-mock"));
+        assertEquals(30261, ports.nPortApp("demo-bridge"));
+        assertEquals(30262, ports.nPortApp("demo-mock"));
         assertEquals(30263, ports.nPortApp("intermediary-api"));
         assertEquals(30264, ports.nPortApp("intermediary-reports"));
         assertEquals(31230, ports.nPortEntry());

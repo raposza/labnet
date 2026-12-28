@@ -24,9 +24,7 @@ import java.util.Set;
  * Each block has ONE SETTABLE NUMBER, its first port, and every other port in
  * it is `first + role index x stride + slot index`, the indexes read from
  * {@link #LST_ROLE}, {@link #LST_SLOT_ROLE} and {@link #LST_SLOT_INFRA}. The
- * node block's default is the SAME 30010 Sandbox Simple takes: a developer
- * never runs Sandbox Simple and LabNet at once, so the two products occupy
- * one block rather than two that have to be kept apart.
+ * node block's default is {@link #N_PORT_FIRST_DEFAULT}.
  *
  * <pre>
  *   node first +   0 ..   5  sv            ledger, admin, json, validator, http-health, grpc-health
@@ -53,7 +51,7 @@ import java.util.Set;
  * Ten per role rather than six so a role that gains a port does not renumber
  * the one above it. The web UIs keep the same stride in their own
  * thousand for the same reason. PostgreSQL is NOT in a block and keeps its own
- * number, exactly as it does on the Sandbox.
+ * number.
  *
  * <h2>The index is the participant's, and it does not move</h2>
  *
@@ -68,9 +66,8 @@ import java.util.Set;
  *
  * NO BLOCK LEAVES ITS THOUSAND: the node block's first port is capped at
  * {@link #N_PORT_FIRST_MAX} and the UI block's at {@link #N_PORT_UI_FIRST_MAX}.
- * And nothing here may reach 32768, where the kernel's ephemeral range begins -
- * Raposza Tech's `RaposzaSettings` states it and gives the reason - so a port drawn from inside
- * it can already be held by an outgoing connection.
+ * And nothing here may reach 32768, where the kernel's ephemeral range begins:
+ * a port drawn from inside it can already be held by an outgoing connection.
  *
  * <h2>Why the bundle's own numbering is still here</h2>
  *
@@ -84,10 +81,10 @@ import java.util.Set;
 public record LocalNetPorts(List<String> lstRole, Map<String, Integer> mapPort,
         int nPortPostgres) {
 
-    /** The lowest port the stack takes, matching the Sandbox's own default. */
+    /** The lowest port the stack takes, by default. */
     public static final int N_PORT_FIRST_DEFAULT = 30010;
 
-    /** PostgreSQL, outside the block, as on the Sandbox. */
+    /** PostgreSQL, outside the block. */
     public static final int N_PORT_POSTGRES_DEFAULT = 32101;
 
     /** How far apart two roles' blocks sit. */

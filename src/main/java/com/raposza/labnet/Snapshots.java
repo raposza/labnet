@@ -47,8 +47,8 @@ import java.util.stream.Stream;
  *
  * <h2>Where they live, and why not under the run directory</h2>
  *
- * Raposza Tech's `RunDirectory` wipes `data/` at the start of every run. A snapshot
- * stored beneath it would be destroyed by the next Start - which is the one
+ * A run directory's `data/` can be wiped by the next start. A snapshot
+ * stored beneath it would be destroyed with it - which is the one
  * moment someone is most likely to want it.
  *
  * <h2>What is recorded beside it</h2>
@@ -62,7 +62,7 @@ import java.util.stream.Stream;
  * <h2>A snapshot BELONGS TO the version that took it</h2>
  *
  * There is one snapshot directory per Canton version and edition, named by
- * Raposza Tech's `VersionKey`, and a window only ever lists and restores the one
+ * the caller, and a window only ever lists and restores the one
  * belonging to what is selected. There is no migration and no cross-version
  * restore, so there is no path by which a participant opens a store another
  * generation wrote - the schemas are not the same object and Canton discovers
@@ -74,15 +74,12 @@ import java.util.stream.Stream;
  * catches a directory copied between versions BY HAND, which is the only way
  * left for one to arrive in the wrong place.
  *
- * <h2>Moved here from Raposza Tech, 2026-12-16</h2>
+ * <h2>The stores</h2>
  *
- * His decisions 7 and 8 of 2026-12-15: snapshots are stored on LabNet too,
- * and the mechanism stays the raw copy - THE FORMAT DOES NOT CHANGE. This
- * is Tech's `com.raposza.sandbox.gui.Snapshots` with its three ties to Tech
- * cut: the root is read through `RaposzaHome`, which gives the directory
- * Tech's `RaposzaSettings.dirSnapshots()` gives; the per-version store is
- * {@link #ofRoot}, named by the caller, because the name is Tech's
- * `VersionKey`; and a setup has a root of its own, {@link #ofSetup}.
+ * His decisions 7 and 8 of 2026-12-15: the mechanism is the raw copy - THE
+ * FORMAT DOES NOT CHANGE. The root is read through `RaposzaHome`; the
+ * per-version store is {@link #ofRoot}, named by the caller; and a setup has
+ * a root of its own, {@link #ofSetup}.
  *
  * Author Claude/bentzn
  * Moved 2026-12-16T13:29:17Z
@@ -120,9 +117,9 @@ public final class Snapshots {
     public static final String STR_KEY_PREFIX = "db.prefix";
 
     /**
-     * The Splice bundle that wrote the cluster. LABNET ONLY: a Sandbox
-     * cluster was written by a Canton and nothing else, and this row is absent
-     * there rather than empty.
+     * The Splice bundle that wrote the cluster. LABNET ONLY: where a Canton
+     * and nothing else wrote the cluster, this row is absent rather than
+     * empty.
      */
     public static final String STR_KEY_SPLICE = "splice.version";
 
@@ -205,8 +202,7 @@ public final class Snapshots {
 
 
     /**
-     * THE PER-VERSION STORE, named by the caller. Raposza Tech names it with
-     * its `VersionKey.strOf(version, edition)`, as its `ofVersion` did.
+     * THE PER-VERSION STORE, named by the caller.
      *
      * @param strDir the store's directory name, used as it is; never null
      *        or empty
@@ -242,10 +238,9 @@ public final class Snapshots {
      * Canton jar, port block - so it cannot be a version key, and a root named
      * for it has to live somewhere a per-version listing will never reach.
      * `founding` set that precedent; nothing can collide, because
-     * Tech's `VersionKey.strOf` always begins with a version.
+     * a version key always begins with a version.
      *
-     * @param strKey the key, from `Founding.strKeyOfLocalNet`; never null or
-     *        empty
+     * @param strKey the key, made by the caller; never null or empty
      * @return the store for that key alone
      */
     public static Snapshots ofLocalNet(String strKey) {
@@ -424,7 +419,7 @@ public final class Snapshots {
             Files.createDirectories(dirSnap);
             copyTree(dirData, dirSnap.resolve(STR_DIR_DATA));
             try (OutputStream out = Files.newOutputStream(dirSnap.resolve(STR_FILE_META))) {
-                propsAll.store(out, "raposza sandbox snapshot");
+                propsAll.store(out, "raposza snapshot");
             }
         }
         catch (IOException ex) {
@@ -540,10 +535,9 @@ public final class Snapshots {
         String strMajor = strMajorOther(dirFrom, SandboxPostgres.N_PG_MAJOR);
         if (strMajor != null)
             throw new IllegalStateException("The snapshot " + strName + " holds a cluster"
-                    + " PostgreSQL " + strMajor + " wrote, and this Sandbox runs PostgreSQL "
+                    + " PostgreSQL " + strMajor + " wrote, and what runs here is PostgreSQL "
                     + SandboxPostgres.N_PG_MAJOR + ", which does not open it. Nothing was"
-                    + " restored. Delete the snapshot - right-click it in the list - and take"
-                    + " it again.");
+                    + " restored. Delete the snapshot and take it again.");
 
         deleteTree(dirData);
         try {
@@ -578,7 +572,7 @@ public final class Snapshots {
      * wanted.
      *
      * @param dirData a cluster directory
-     * @param nMajor the major this Sandbox runs
+     * @param nMajor the major that runs here
      * @return the version the cluster names when its major is another one;
      *         null when it is the same, or the cluster names none - runtime
      *         then answers for it with its own message

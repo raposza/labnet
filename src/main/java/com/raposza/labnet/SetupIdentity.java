@@ -21,24 +21,30 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * A setup's identity provider: Raposza OIDC as one more supervised jar, and
  * what a setup registers at it.
  *
  * THE JAR IS `com.raposza.oidc:raposza-oidc-server`, classifier `app`. The
- * description file names no jar for it, so it is looked for as Raposza
- * Tech's Sandbox looks for it (`JwtMintProcess.fileJarFound`): the one the
+ * description file names no jar for it, so it is looked for: the one the
  * command line names, else the newest `raposza-oidc-server-*-app.jar` in
- * the local Maven repository.
+ * the local Maven repository. WHEN THERE IS NONE, version
+ * {@link #STR_VERSION} is downloaded from Maven Central and kept under
+ * `labnet/repository` of the Raposza home - ticket labnet-13. It comes from
+ * there whatever repository this machine names for a setup's own files,
+ * which need not have it, and that repository's login is not sent.
  *
  * ONE PROVIDER PER SETUP, with its keys, users and clients under the
- * setup's run directory. It is not the Sandbox's provider and shares
- * nothing with it.
+ * setup's run directory. It shares nothing with any other provider on the
+ * machine.
  *
  * IT BINDS LOOPBACK and its issuer is the loopback address, as the apps'
- * ports are. A provider reached from other machines, behind the entry
- * point, belongs to the server install.
+ * ports are. A BROWSER REACHES ITS SIGN-IN AND SIGN-OUT, AND NOTHING ELSE OF
+ * IT, as `oidc.<web.domain>` behind the entry point - ticket labnet-28,
+ * {@link SetupRunner#vhostIdentity}. The provider publishes its private
+ * keys and mints any token, so the rest stays on this machine.
  *
  * USERS AND CLIENTS GO THROUGH `/api/ui/users` AND `/api/ui/clients`, with
  * the admin credential as HTTP Basic (`UiController` and `AdminGuard` of
@@ -51,11 +57,13 @@ import java.util.Map;
  * is never the bundle's.
  *
  * EVERY PASSWORD IS {@link #STR_PASSWORD}, the users' and the admin's,
- * shown plainly: his decision of 2026-09-23 for the Sandbox, taken over
- * here. A client's secret is made for each start and is never printed.
+ * shown plainly: his decision of 2026-09-23. A client's secret is made for
+ * each start and is never printed.
  *
  * Author Claude/bentzn
- * Generated 2026-12-16T06:22:34Z, the setup's audience 2026-12-16T12:40:29Z
+ * Generated 2026-12-16T06:22:34Z, the setup's audience 2026-12-16T12:40:29Z,
+ * the download 2026-12-18T18:27:25Z, behind the entry point
+ * 2026-12-23T20:33:11Z
  */
 public final class SetupIdentity {
 
@@ -65,11 +73,26 @@ public final class SetupIdentity {
     /** The provider's name among the setup's processes; no unit may hold it. */
     public static final String STR_NAME = "raposza-oidc";
 
+    /** The release that is downloaded when the machine has none. */
+    public static final String STR_VERSION = "0.5.1";
+
     public static final String STR_ADMIN_USER = "admin";
 
     public static final String STR_PASSWORD = "123456";
 
     public static final String STR_PATH_JWKS = "/oauth2/jwks";
+
+    /** Where a person signs in; the form posts to the same path. */
+    public static final String STR_PATH_AUTHORIZE = "/oauth2/authorize";
+
+    /** Where a person signs out. */
+    public static final String STR_PATH_LOGOUT = "/oauth2/logout";
+
+    /** The label of its page behind the entry point; no front may hold it. */
+    public static final String STR_HOST_LABEL = "oidc";
+
+    /** What an app server answers a sign-in on, below its own prefix. */
+    public static final String STR_PATH_CALLBACK = "/oidc/callback";
 
     /** What a setup's audience starts with; the setup's name follows. */
     public static final String STR_PREFIX_AUDIENCE = "labnet-";
@@ -103,6 +126,10 @@ public final class SetupIdentity {
     private static final String STR_GLOB_JAR = "raposza-oidc-server-*-app.jar";
 
     private static final String STR_PATH_ARTIFACT = "com/raposza/oidc/raposza-oidc-server";
+
+    /** The app jar of {@link #STR_VERSION} below a repository. */
+    private static final String STR_PATH_JAR = STR_PATH_ARTIFACT + "/" + STR_VERSION
+            + "/raposza-oidc-server-" + STR_VERSION + "-app.jar";
 
     private static final int N_BYTES_SECRET = 24;
 
@@ -161,6 +188,47 @@ public final class SetupIdentity {
 
 
     /**
+     * @param fileJarPinned the jar the command line names, or null
+     * @param log takes a line when the jar is LabNet's own copy: kept
+     *        already, or fetched
+     * @return that jar, else the newest in the local Maven repository, else
+     *         {@link #STR_VERSION} from Maven Central
+     * @throws IllegalArgumentException when the named jar is not there, or
+     *         the download fails
+     */
+    public static Path fileJar(Path fileJarPinned, Consumer<String> log) {
+        Path fileFound = fileJarFound(fileJarPinned);
+        if (fileFound != null)
+            return fileFound;
+        if (fileJarPinned != null)
+            throw new IllegalArgumentException("no Raposza OIDC jar at " + fileJarPinned);
+        return fileJarFetched(SetupArtifacts.repositoryCentral(
+                "Raposza OIDC is downloaded from Maven Central"),
+                SetupArtifacts.dirRepository(), log);
+    }
+
+
+    /**
+     * @param repository where it is downloaded from
+     * @param dirRepo where it is kept
+     * @param log takes one line: kept already, or fetched
+     * @return the app jar of {@link #STR_VERSION}
+     * @throws IllegalArgumentException when the download fails
+     */
+    static Path fileJarFetched(SetupArtifacts.Repository repository, Path dirRepo,
+            Consumer<String> log) {
+        try {
+            return SetupArtifacts.fileFetched(repository, dirRepo, STR_PATH_JAR, log);
+        }
+        catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("no raposza-oidc-server-*-app.jar in the local"
+                    + " Maven repository, and the download failed: " + ex.getMessage()
+                    + "; name one with --oidc-jar", ex);
+        }
+    }
+
+
+    /**
      * @param dirArtifact the artefact's directory, one directory per version
      * @return the newest app jar in any of them, or null
      */
@@ -202,6 +270,25 @@ public final class SetupIdentity {
      *         environment, ready when it serves its public keys
      */
     public static AppSpec spec(Path fileJar, Path dirRun, int nPort) {
+        return spec(fileJar, dirRun, nPort, LocalNetMemory.ofUnlimited());
+    }
+
+
+    /**
+     * The same, within limits.
+     *
+     * @param fileJar the provider's runnable jar
+     * @param dirRun the setup's run directory
+     * @param nPort the provider's port
+     * @param memory its heap limit and the processors it is told of
+     * @return the provider as an app
+     */
+    public static AppSpec spec(Path fileJar, Path dirRun, int nPort, LocalNetMemory memory) {
+        Map<String, String> mapEnv = new LinkedHashMap<>();
+        mapEnv.put("RAPOSZA_OIDC_ADMIN_PASSWORD", STR_PASSWORD);
+        if (memory.nProcessor() != LocalNetMemory.N_NONE)
+            mapEnv.put(LocalNetRunner.STR_ENV_TOOL_OPTIONS, memory.strToolOptions(
+                    System.getenv(LocalNetRunner.STR_ENV_TOOL_OPTIONS)));
         Map<String, String> mapProperty = new LinkedHashMap<>();
         mapProperty.put("server.port", String.valueOf(nPort));
         mapProperty.put("server.address", LocalNetRunner.STR_HOST);
@@ -209,8 +296,8 @@ public final class SetupIdentity {
         mapProperty.put("raposza.oidc.dir-keys",
                 dirRun.resolve(STR_DIR_KEYS).toAbsolutePath().toString());
         return new AppSpec(STR_NAME, fileJar,
-                dirRun.resolve(SetupRunner.STR_DIR_APPS).resolve(STR_NAME), 0, mapProperty,
-                Map.of("RAPOSZA_OIDC_ADMIN_PASSWORD", STR_PASSWORD),
+                dirRun.resolve(SetupRunner.STR_DIR_APPS).resolve(STR_NAME),
+                memory.nHeapOidc(), mapProperty, mapEnv,
                 URI.create(strIssuer(nPort) + STR_PATH_JWKS), List.of());
     }
 

@@ -20,9 +20,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * How a Splice bundle is started, on both platforms, from whichever one the
- * tests run on - `todo.md` W-14.
+ * tests run on.
  *
- * THE WINDOWS FORM IS THE SCRIPT'S OWN LAST STATEMENT, D-601, and the
+ * THE WINDOWS FORM IS THE SCRIPT'S OWN LAST STATEMENT, and the
  * control can fail: a bundle carrying only the script is NOT installed on
  * Windows, and one carrying only the jar is not installed on Linux.
  *
@@ -55,7 +55,7 @@ class SpliceLaunchTest {
     }
 
 
-    /** On Linux the executable script decides, exactly as before W-14. */
+    /** On Linux the executable script decides. */
     @Test
     void onLinuxOnlyTheExecutableScriptCounts(@TempDir Path dirTmp) throws IOException {
         assumeTrue(!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win"));
@@ -80,7 +80,7 @@ class SpliceLaunchTest {
 
 
     /**
-     * Windows runs the JVM the script ends in - D-601 - with anything asked
+     * Windows runs the JVM the script ends in, with anything asked
      * for put ahead of the jar.
      */
     @Test

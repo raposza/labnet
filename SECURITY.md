@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Author Claude/bentzn -->
 <!-- Generated 2026-12-13T17:30:20Z -->
-<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, the control interface 2026-12-16T19:50:24Z, the origin of a POST and the Maven login 2026-12-17T06:21:08Z, where the nodes listen 2026-12-17T06:26:29Z, LabNet's login and the public address 2026-12-17T07:05:13Z, reviewed for 0.5.1 2026-12-17T11:19:52Z -->
+<!-- Updated 2026-12-16T15:03:00Z for 0.5.0, the control interface 2026-12-16T19:50:24Z, the origin of a POST and the Maven login 2026-12-17T06:21:08Z, where the nodes listen 2026-12-17T06:26:29Z, LabNet's login and the public address 2026-12-17T07:05:13Z, reviewed for 0.5.1 2026-12-17T11:19:52Z, reviewed for 0.5.2 2026-12-21T08:44:32Z, a user per page 2026-12-22T19:58:28Z, the memory 2026-12-23T11:08:48Z, a bundle of files by path 2026-12-23T14:43:13Z, a person's sign-in 2026-12-23T20:33:11Z, where PostgreSQL's programs are unpacked 2026-12-24T08:32:55Z, reviewed for the release of 0.5.2 2026-12-28T11:21:25Z -->
 # Security
 
 ## Reporting a vulnerability
@@ -37,13 +37,23 @@ fix arrives as a new version.
 
 ## When this was last reviewed
 
-**Reviewed 2026-12-17 for 0.5.1**, against the tree as it stands: LabNet's
-login on every page it serves, the public address behind a reverse proxy,
-the nodes bound to `127.0.0.1`, the origin check of the control interface,
-the Maven login only over https or to this machine, reset to fresh and the
-init file. The review before it was 2026-12-16 for 0.5.0, what a setup adds
-to the network; the one before that 2026-12-13 for 0.4.0, the first of
-LabNet as an artifact of its own.
+**Reviewed 2026-12-28 for 0.5.2**, against the tree as it stands and what
+changed since 0.5.1: a file named by Maven coordinate fetched from Maven
+Central without a login when no repository is set, and Raposza OIDC
+downloaded from Maven Central when the machine has none; a login user per
+page, and a password the settings file states printed at the start; Raposza
+OIDC's sign-in and sign-out, and nothing else of it, behind the entry point;
+a server bundle that packs files named by path, loads its own jars only and
+keeps PostgreSQL's programs in a directory closed to other accounts; and the
+limits on memory and processors. The review before
+it was 2026-12-17 for 0.5.1: LabNet's login on every page it serves, the
+public address behind a reverse proxy, the nodes bound to `127.0.0.1`, the
+origin check of the control interface, the Maven login only over https or to
+this machine, reset to fresh and the init file. Before that 2026-12-16 for
+0.5.0, what a setup adds to the network, and 2026-12-13 for 0.4.0, the first
+of LabNet as an artifact of its own.
+
+Release class: D - see [Publishing security classes](https://github.com/raposza/raposza#publishing-security-classes)
 
 ## The short statement of the model
 
@@ -59,6 +69,15 @@ the account that starts it and adds no boundary of its own. What it does:
   directory. Before it starts on a kept cluster it reads `PG_VERSION` there and
   refuses a cluster another PostgreSQL major created, telling the user to start
   with `--fresh` or remove the directory; nothing is migrated.
+* **PostgreSQL's programs are unpacked at the first start** into
+  `embedded-pg` of the JVM's temporary directory, and run from there. The
+  library that does it, embedded-postgres, makes that directory writable to
+  every account of the machine. A server bundle's `bin/start.sh` gives LabNet a
+  temporary directory inside the install, `run/tmp`, which only the account that
+  runs it may enter. Without a bundle it is the system's, `/tmp/embedded-pg` on
+  Linux: on a machine other people have accounts on, one of them can put
+  programs of his own there, which LabNet then runs. Start LabNet there with
+  `-Djava.io.tmpdir=` and a directory of your own that is closed to others.
 * **It runs two programs it does not ship**, as processes of the current
   user: a stock `canton-open-source-<version>.jar` - the newest by name in the
   directory `RAPOSZA_CANTON_IMAGE` names, else `canton-image` under the
@@ -106,8 +125,11 @@ the account that starts it and adds no boundary of its own. What it does:
   the audience `labnet-<setup>`, with a lifetime of up to 24 hours, beside
   the HS256 ones.
 * **A setup runs more programs it does not ship**, as processes of the
-  current user: Raposza OIDC, the newest `raposza-oidc-server-*-app.jar` in
-  the local Maven repository or the jar `--oidc-jar` names, with the
+  current user: Raposza OIDC - the jar `--oidc-jar` names, else the newest
+  `raposza-oidc-server-*-app.jar` in the local Maven repository, else version
+  0.5.1, downloaded from Maven Central over https without a login, whatever
+  repository is set for a setup's own files, and kept in
+  `labnet/repository` of the Raposza home, checked against nothing - with the
   administrator `admin` and every password `123456`; scribe for a unit with
   PQS, found in the DPM cache, under `~/.pqs` or by `file.pqs` of the
   Raposza settings file, speaking to the participant as `participant_admin`
@@ -117,7 +139,11 @@ the account that starts it and adds no boundary of its own. What it does:
 * **It fetches what a description file names by Maven coordinate**, over
   HTTP(S) from the one repository `labnet/maven.properties` of the Raposza
   home names, with that file's login as HTTP Basic and no redirect followed,
-  into `labnet/repository` there. The login is sent only over https, or over
+  into `labnet/repository` there. When that file names no repository, or is
+  not there, Maven Central is asked, `https://repo1.maven.org/maven2`,
+  without a login. A repository that is named is the only one asked: what it
+  lacks is not looked for on Central, so a private artifact's name does not
+  go there. A `user` without a `url` refuses the setup. The login is sent only over https, or over
   http to this machine itself (`localhost`, `127.0.0.0/8`, `[::1]`): a
   `user` with any other address refuses the setup before a request is sent.
   A repository without a `user` is fetched over http as it is. Nothing fetched is checked against a
@@ -153,16 +179,24 @@ the account that starts it and adds no boundary of its own. What it does:
   another host; it answers only names that end as a font, a style sheet, an
   image or a text file of that jar.
 * **Every page LabNet serves asks for LabNet's login**, on every port it
-  serves - the entry point and each participant's own page port: one user
-  and one password, `login.user` and `login.password` of an install's
+  serves - the entry point and each participant's own page port: the user
+  and the password `login.user` and `login.password` of an install's
   `labnet.properties`, or of `labnet/login.properties` in the Raposza home
-  when there is no install. When the file has no password, a start makes one
+  when there is no install. The same file may state a user for one page,
+  `login.<host>.user` with `login.<host>.password` or, without that,
+  `login.password`; `<host>` is the first part of the page's name, or the
+  participant whose page it is. A session opens the pages of its own user
+  and no other, judged by the page that is served and not by the `Host` a
+  request names. That separates who opens which page. It is no boundary
+  between the participants: whoever may open a page of Splice's reads the
+  published HS256 secret in its `config.js`. When the file has no password, a start makes one
   of 24 random bytes, writes it there in clear, makes the file owner-only
   where the file system has POSIX permissions, and says where. A sign-in is
   the form `/_labnet/login` on any host; it sets the cookie
   `labnet_session`, HttpOnly, SameSite=Strict, `Secure` when the request
   carries `X-Forwarded-Proto: https`, and for the whole web domain when it
-  is not `localhost`. The sessions are in memory and end with the process,
+  is not `localhost`; for a page with a user of its own it is the host's
+  alone. The sessions are in memory and end with the process,
   with `/_labnet/logout`, or all at once at 10000. A wrong user or password
   is answered after a second. Without a session a page a browser opens is
   sent to the form; any other request is answered 401; a CORS preflight is
@@ -176,16 +210,30 @@ the account that starts it and adds no boundary of its own. What it does:
   230: each unit's front and what it forwards to its app servers, each
   standalone app's pages, Splice's own pages and the JSON Ledger API hosts,
   by host name, on the address `--web-bind` or `web.bind` names.
+* **The identity provider's sign-in and sign-out are behind the entry
+  point**, as `oidc.<domain>`, and so on every machine that reaches the pages
+  and has a login. Two paths are forwarded, `/oauth2/authorize` and
+  `/oauth2/logout`, each only when the path as it was sent is exactly that;
+  the page's fonts and style sheets come from LabNet; anything else is
+  answered 404. The provider publishes its private keys, lists its users and
+  mints any token for whoever reaches it, so its own port stays on
+  `127.0.0.1`. Every user the install's settings state opens this page. Every
+  password at the provider is `123456`: whoever is past LabNet's login signs
+  in there as any of the setup's users. The provider's session cookie does
+  not carry `Secure`, also behind https.
 * **A snapshot is the whole database, in clear**: a copy of the stopped
   PostgreSQL cluster under `snapshots/setup/` of the Raposza home, with every
   node's keys and every party's contracts in it. Resetting to one replaces
   the run directory's cluster with it.
 * **A server bundle is everything a setup runs, in one file**: LabNet, a
   Java runtime, the Splice bundle, Canton, Raposza OIDC, scribe and the
-  setup's own jars and DARs, copied from the machine that packs and checked
-  against nothing. It carries no secret and no settings file: both are
-  written on the server. `bin/start.sh` runs with the caller's privileges,
-  reads `bin/bundle.env` as shell, writes LabNet's settings into the unpacked
+  setup's own jars, DARs and web fronts, copied from the machine that packs and
+  checked against nothing. A web front named by path is packed whole: every
+  file in that directory, links followed, goes into the bundle and is served
+  from it. LabNet puts no secret and no settings file in a bundle: both are
+  written on the server. What the setup's own files hold is not looked at. `bin/start.sh` runs with the caller's privileges,
+  reads `bin/bundle.env` as shell, loads the jars of `lib/` that
+  `bin/classpath.txt` names, writes LabNet's settings into the unpacked
   directory and puts the bundle's own Java first on the `PATH` of everything
   it starts. `bin/unit.sh` only prints a systemd unit.
 * **An install's settings file is read at every start and written once**:
@@ -201,6 +249,10 @@ the account that starts it and adds no boundary of its own. What it does:
   `--fresh` deletes the run directory, cluster included. The standalone probe
   uses the fixed directory `${java.io.tmpdir}/localnet-probe`, whose name
   another local account can predict.
+* **A setup prints its login** at start: each front with its user, and with
+  the password in clear when the file states one. Whoever reads the start's
+  output, a service's journal among it, reads that password. A password
+  LabNet made is not printed.
 * **It prints the same test credentials** at start - the database user and
   password, the HS256 secret and a `curl` line with a signed token - because
   that is how a developer is told how to call the stack.
@@ -210,12 +262,16 @@ the account that starts it and adds no boundary of its own. What it does:
   that kind into its own directory and points LabNet at it.
 * **Its children bypass a machine-wide proxy for loopback**:
   `-Dhttp.nonProxyHosts=localhost|127.*|[::1]` is added to their
-  `JAVA_TOOL_OPTIONS` unless that already names a list.
+  `JAVA_TOOL_OPTIONS` unless that already names a list. Canton's and Splice's
+  heap limits, and the number of processors those two and Raposza OIDC are
+  told of, go the same way, unless it already states them; scribe gets both on
+  its command line.
 * **Nothing it does needs privileges.** Nothing runs as root or elevated;
   `/etc/hosts` is never written - LabNet prints the lines it would like there
   and leaves them to the user.
 * **Its own network calls go to the stack, and to the one Maven repository
-  of a setup.** The readiness gates, the probe, the forwarding proxy and a
+  of a setup, Maven Central when none is named, and to Maven Central for
+  Raposza OIDC when the machine has none.** The readiness gates, the probe, the forwarding proxy and a
   setup's calls to its participants and its identity provider dial
   `127.0.0.1`. The pages' own
   configuration names a favicon on `www.hyperledger.org`, copied from the

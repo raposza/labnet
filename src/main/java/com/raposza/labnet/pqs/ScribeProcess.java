@@ -155,6 +155,9 @@ public final class ScribeProcess extends ManagedProcess {
     private final int nHeapMb;
     private final int nPortHealth;
 
+    /** The processors scribe's JVM is told of, or 0 for the machine's. */
+    private volatile int cntProcessor;
+
     private volatile boolean flagMockRunning;
 
     /** Guards the mock branch of start and stop; the real branch has ManagedProcess's own. */
@@ -303,6 +306,20 @@ public final class ScribeProcess extends ManagedProcess {
     }
 
 
+    /**
+     * A JVM sizes its threads and buffers by the processors it sees. Read when
+     * scribe is started.
+     *
+     * @param cntProcessorNew the processors scribe's JVM is told of, or 0 for
+     *        the machine's
+     */
+    public void useProcessors(int cntProcessorNew) {
+        if (cntProcessorNew < 0)
+            throw new IllegalArgumentException("not a number of processors: " + cntProcessorNew);
+        this.cntProcessor = cntProcessorNew;
+    }
+
+
     public PostgresCoordinates pgTarget() {
         return pgTarget;
     }
@@ -332,6 +349,8 @@ public final class ScribeProcess extends ManagedProcess {
         lstCommand.add("java");
         if (nHeapMb > 0)
             lstCommand.add("-Xmx" + nHeapMb + "m");
+        if (cntProcessor > 0)
+            lstCommand.add("-XX:ActiveProcessorCount=" + cntProcessor);
         lstCommand.add("-jar");
         lstCommand.add(isReal()
                 ? installation.fileJar().toAbsolutePath().normalize().toString()

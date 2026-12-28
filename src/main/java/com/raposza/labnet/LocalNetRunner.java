@@ -26,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.jar.JarFile;
@@ -57,10 +56,10 @@ import com.raposza.runtime.lifecycle.StackService_i;
  * docker/splice/health-check.sh are, because they answer only once
  * initialisation has actually happened.
  *
- * <h2>Windows - `todo.md` W-14</h2>
+ * <h2>Windows</h2>
  *
- * Five things differ there, each the one LabNet came up on Windows with,
- * D-601 to D-607: Splice is started as the JVM its shell script ends in
+ * Five things differ there, each the one LabNet came up on Windows with:
+ * Splice is started as the JVM its shell script ends in
  * ({@link SpliceLaunch}); the staging root is written
  * into HOCON with forward slashes ({@link LocalNetStager}); the connection
  * check PostgreSQL for Windows refuses is turned off where configuration
@@ -90,16 +89,15 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
     /**
      * Written in the run directory while the stack serves and removed when it
-     * stops, the way `ReadyReport` writes `sandbox.properties` beside a
-     * Sandbox. It exists so a script can READ the ports instead of parsing a
+     * stops. It exists so a script can READ the ports instead of parsing a
      * log.
      */
     public static final String STR_FILE_STATUS = "localnet.properties";
 
     /**
      * EVERY PARTICIPANT THIS STACK RUNS, which is the numbering's list and no
-     * longer a constant of this class - his instruction of 2026-11-17,
-     * `todo.md` A-95. The bundle's three are its first three positions; a
+     * longer a constant of this class - his instruction of 2026-11-17.
+     * The bundle's three are its first three positions; a
      * blank reserves an index and runs nothing.
      *
      * @return the participants, in index order, blanks dropped
@@ -117,16 +115,19 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * is a postmaster parameter, so it cannot be raised once the server is up,
      * and exhausting it surfaces as `FATAL: sorry, too many clients already`
      * from whichever node asked last rather than from whatever holds the
-     * connections. The number is a ceiling, not a measurement - the run reports
-     * what was actually in use so the next one can be sized rather than guessed.
+     * connections. The number is a ceiling that follows the participants and
+     * the pools - {@link LocalNetMemory#nConnectionMax} - and the run reports
+     * what was actually in use.
      */
-    private static final String STR_MAX_CONNECTIONS = "1000";
+    private String strMaxConnections() {
+        return String.valueOf(memory.nConnectionMax(lstRole().size()));
+    }
 
     private static final Duration TIMEOUT_GATE = Duration.ofMinutes(8);
 
     /**
-     * WINDOWS WAITS LONGER - `todo.md` W-14. 20 minutes is the gate the
-     * Windows runs of D-601 to D-607 were taken under. A process that exits
+     * WINDOWS WAITS LONGER. 20 minutes is the gate the runs that first
+     * brought LabNet up on Windows were taken under. A process that exits
      * still ends the wait at once, so the longer figure costs nothing on a
      * start that fails.
      */
@@ -227,6 +228,9 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * home's, {@link WebLogin#ofHome}, when none is given.
      */
     private volatile WebLogin webLogin;
+
+    /** The heap limits and the size of a node's pool - {@link #useMemory}. */
+    private volatile LocalNetMemory memory = LocalNetMemory.ofDefaults();
 
     /**
      * @param dirBundle the extracted splice-node bundle
@@ -473,7 +477,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         if (!Files.isDirectory(dirBundle)) {
             dirBundle = SpliceInstallations.dirBundle(strBundle);
         }
-        // WHAT THIS MACHINE RUNS, NOT ALWAYS THE SCRIPT - `todo.md` W-14. On
+        // WHAT THIS MACHINE RUNS, NOT ALWAYS THE SCRIPT. On
         // Windows the shell script cannot be started and the jar is what runs.
         if (!SpliceLaunch.isInstalled(dirBundle))
             throw new StartException(2, "NOT FOUND: " + SpliceLaunch.fileRequired(dirBundle));
@@ -512,19 +516,24 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * @return 0, 1, 2 or N_RC_PARKED, per nRun
      */
     public int run() throws Exception {
+        // BEFORE THE FIRST PROCESS: a signal during the start stops what it
+        // has started - StopHook, ticket labnet-25.
+        StopHook hook = StopHook.install("localnet-stop", this::close);
         try {
             start();
         }
         catch (StartException ex) {
+            hook.remove();
             return ex.nExit();
         }
 
         if (flagOnce) {
             boolean flagProbe = probe.printVerdict();
             close();
+            hook.remove();
             return flagProbe ? 0 : 1;
         }
-        park(probe);
+        park(probe, hook);
         return N_RC_PARKED;
     }
 
@@ -572,11 +581,12 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * @throws Exception whatever a step throws; start() states it
      */
     private void startGates() throws Exception {
-        // A RUNNER STOPPED BEFORE IT STARTED STAYS STOPPED - `todo.md` A-34 (d).
+        // A RUNNER STOPPED BEFORE IT STARTED STAYS STOPPED.
         requireOpen();
         // THE JAR NAME IS FOR THE TERMINAL ONLY - a window prints the
         // installed VERSION instead, which is what it knows and what reads.
         outCli("Canton " + image.fileJar().getFileName());
+        outCli(memory.strSummary(lstRole().size()));
 
         // BEFORE THE DELETE, NOT AFTER. --fresh once wiped the run directory of
         // a stack that was still running and only then failed on the port.
@@ -584,7 +594,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         if (!mapOpen.isEmpty()) {
             // ONE LINE, NOT ONE PER PORT - operator instruction, 2026-09-22.
             // Fifteen lines naming every port said the same thing fifteen
-            // times, and in the Sandbox window they are fifteen milestones
+            // times, and in a window they are fifteen milestones
             // about a start that did not happen.
             int nPortLow = Integer.MAX_VALUE;
             String strWho = "";
@@ -642,7 +652,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * THE STOP THAT LANDS WHILE THE START IS STILL RUNNING - `todo.md` A-34 (d).
+     * THE STOP THAT LANDS WHILE THE START IS STILL RUNNING.
      *
      * A window cancels a start by calling {@link #stop()} from another thread
      * while this one is inside {@link #startGates()} - blocked on a snapshot
@@ -764,7 +774,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * 2026-12-10. On a workstation they are `&lt;page&gt;.localhost` on
      * 127.0.0.1, which is the default. On a server in a private network they
      * are served under a domain of that network -
-     * `app-user.wallet.demo.corp.local`, the names reaching the server by
+     * `app-user-wallet.demo.corp.local`, the names reaching the server by
      * wildcard DNS - on an interface the other machines reach. No reverse
      * proxy: the in-process server binds that interface itself.
      *
@@ -806,24 +816,47 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * THE DATA SOURCE BOTH NAMESPACES USE, WINDOWS - `todo.md` W-14.
+     * WHAT THE STACK MAY TAKE OF THE MACHINE'S MEMORY - ticket labnet-24.
+     * Without this call LabNet's defaults hold.
+     *
+     * @param memoryNew the heap limits and the size of a node's pool
+     * @throws IllegalStateException once the stack has been started
+     */
+    public void useMemory(LocalNetMemory memoryNew) {
+        if (memoryNew == null)
+            throw new IllegalArgumentException("the limits are required");
+        if (state != State.STOPPED || flagClosed)
+            throw new IllegalStateException("the memory is given before the start");
+        this.memory = memoryNew;
+    }
+
+
+    /**
+     * @return the heap limits and the size of a node's pool in force
+     */
+    public LocalNetMemory memory() {
+        return memory;
+    }
+
+
+    /**
+     * THE DATA SOURCE BOTH NAMESPACES USE, WINDOWS.
      *
      * PostgreSQL for Windows refuses any nonzero
      * `client_connection_check_interval`, and every Canton and Splice node
      * sends 5s on its migration-lock connection from a constructor default no
-     * configuration path reaches - D-602 to D-606. The answer is a DataSource
+     * configuration path reaches. The answer is a DataSource
      * that rewrites the value on its way out, named in `_storage`, which every
      * node in either namespace substitutes, and put on both JVMs' classpaths
-     * ahead of the jar. This module cannot name that class itself - it lives
-     * in `raposza-canton`, which depends on this one - so the caller places it
-     * and hands over where it is.
+     * ahead of the jar. The caller places the class and hands over where it
+     * is.
      *
      * OUTSIDE THE RUN DIRECTORY. The start wipes that directory first, so a
      * class placed there beforehand would be gone by the launch.
      *
      * A Canton jar that declares no main class cannot be launched in the form
      * that carries a classpath, and then neither namespace is told to use the
-     * class - the rule the Windows runs of D-606 and D-607 were taken under.
+     * class - the rule the runs on Windows were taken under.
      *
      * @param dirClasspath the directory holding the class files, or null for
      *        the stock driver everywhere
@@ -963,8 +996,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * @return PENDING while a start is in flight, OFF otherwise - the same
-     *         distinction the Sandbox draws, for the same reason
+     * @return PENDING while a start is in flight, OFF otherwise
      */
     private Health healthAbsent() {
         return state == State.STARTING ? Health.PENDING : Health.OFF;
@@ -994,8 +1026,8 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * A jar file name and a connection count are worth having when this runs
      * headless and the terminal is the whole of the instrument. In the window
      * they are noise: the version is printed there from what the window knows,
-     * and the connection count belongs to the memory work that asked for it -
-     * W-18, D-765 - not to the running commentary a person watches.
+     * and the connection count belongs to the memory work that asked for it,
+     * not to the running commentary a person watches.
      *
      * @param strLine one line, already whole
      */
@@ -1035,16 +1067,9 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
      * the output.
      *
      * @param probe the probe that has already run its checks
+     * @param hook what stops the stack, in place since before the start
      */
-    private void park(LocalNetProbe probe) throws InterruptedException {
-        CountDownLatch latch = new CountDownLatch(1);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println();
-            System.out.println("--- stopping");
-            close();
-            latch.countDown();
-        }, "localnet-stop"));
-
+    private void park(LocalNetProbe probe, StopHook hook) throws InterruptedException {
         printSummary();
         System.out.println();
         probe.printVerdict();
@@ -1052,7 +1077,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         System.out.println("    re-probe from another terminal:  ./probe-localnet.sh "
                 + STR_HOST + " " + ports.nPortPostgres() + " " + strBundleArg()
                 + strProbeFirstArgs());
-        latch.await();
+        hook.await();
     }
 
 
@@ -1315,8 +1340,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         System.out.println("--- web ui, open in a browser");
         WebLogin loginNow = webLogin;
         if (loginNow != null)
-            System.out.println("  every page asks for LabNet's login first: user "
-                    + loginNow.strUser() + ", the password in " + loginNow.fileSource());
+            System.out.println("  " + loginNow.strSummary());
         System.out.println("  every page mints its own token in the browser: type the name");
         System.out.println("  below at the login box, no password - see the jwt section");
         List<LocalNetWeb.Check> lstCheck = web.lstCheck();
@@ -1523,7 +1547,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         }
         SandboxPostgres postgresNew = new SandboxPostgres(ports.nPortPostgres(),
                 SandboxPostgres.TIMEOUT_START_DEFAULT, dirPgData(),
-                Map.of("max_connections", STR_MAX_CONNECTIONS));
+                Map.of("max_connections", strMaxConnections()));
         // ASSIGNED BEFORE IT STARTS, under the monitor close() holds - see
         // requireOpen. A close() that lands during the start below finds it
         // here, and `SandboxPostgres.stop` waits on that object's own monitor
@@ -1559,7 +1583,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
             // to the running commentary a person reads.
             if (rs.next())
                 outCli("PostgreSQL connections: " + rs.getInt("n") + " of "
-                        + STR_MAX_CONNECTIONS);
+                        + strMaxConnections());
         }
         catch (SQLException ex) {
             outCli("PostgreSQL connections: unreadable: " + ex.getMessage());
@@ -1603,7 +1627,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
             lstCmd.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
             if (flagDataSourceHere) {
                 // `-jar` IGNORES `-cp`, so the data source cannot reach Canton
-                // that way - D-606. The main class is read off the jar's own
+                // that way. The main class is read off the jar's own
                 // manifest rather than named.
                 lstCmd.add("-cp");
                 lstCmd.add(dirDataSource + File.pathSeparator + image.fileJar());
@@ -1627,7 +1651,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
             }
         }
         else {
-            // THE SCRIPT ON LINUX, ITS JVM ON WINDOWS - `todo.md` W-14,
+            // THE SCRIPT ON LINUX, ITS JVM ON WINDOWS;
             // SpliceLaunch says why.
             lstCmd.addAll(SpliceLaunch.lstCommand(dirBundle,
                     flagDataSourceHere ? List.of(dirDataSource) : List.of()));
@@ -1655,10 +1679,13 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         // the vendor's UI ports and addresses back.
         bld.environment().putAll(ports.mapEnvOverride(STR_HOST));
         bld.environment().putAll(auth.mapEnvOverride());
-        // LOOPBACK NEVER GOES THROUGH A PROXY - `todo.md` W-14, measured
-        // 2026-10-13. See strToolOptions.
+        // LOOPBACK NEVER GOES THROUGH A PROXY, measured
+        // 2026-10-13. See strToolOptions. The heap limit goes the same way.
         bld.environment().put(STR_ENV_TOOL_OPTIONS,
-                strToolOptions(bld.environment().get(STR_ENV_TOOL_OPTIONS)));
+                memory.strToolOptions(
+                        strToolOptions(bld.environment().get(STR_ENV_TOOL_OPTIONS)),
+                        strNamespace, lstRole().size()));
+        memory.putEnv(bld.environment());
         bld.redirectErrorStream(true);
         bld.redirectOutput(dirRun.resolve(strNamespace + ".out").toFile());
         // UNDER THE MONITOR close() HOLDS, and only while this runner is open
@@ -1692,9 +1719,10 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         // measured 2026-08-26.
         mapConf.put("_storage.config.properties.portNumber",
                 String.valueOf(ports.nPortPostgres()));
+        mapConf.putAll(memory.mapOverride());
         mapConf.putAll(LocalNetSpec.mapDatabases(strNamespace, lstRole()));
-        // WINDOWS ONLY, BOTH AS LABNET CAME UP ON WINDOWS WITH THEM -
-        // `todo.md` W-14, D-602 to D-607. ONE KEY for the data source: every
+        // WINDOWS ONLY, BOTH AS LABNET CAME UP ON WINDOWS WITH THEM.
+        // ONE KEY for the data source: every
         // node and both reference driver stores substitute `_storage`, in
         // either namespace.
         if (flagDataSource())
@@ -1737,14 +1765,14 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
     /**
      * WINDOWS ONLY - stops Canton asking the postmaster for a connection check
-     * it cannot perform, `todo.md` W-14.
+     * it cannot perform.
      *
      * PostgreSQL built for Windows has no POLLRDHUP, refuses any nonzero
-     * `client_connection_check_interval` and answers the SET with an ERROR -
-     * D-602. The ledger API's datasource and the indexer's are configuration
+     * `client_connection_check_interval` and answers the SET with an ERROR.
+     * The ledger API's datasource and the indexer's are configuration
      * and are reached here; the migration locks are not, and the data source
-     * of {@link #useDataSource} answers those - D-605, D-606. These are the
-     * thirteen keys LabNet came up on Windows with - D-607 - carried as
+     * of {@link #useDataSource} answers those. These are the
+     * thirteen keys LabNet came up on Windows with, carried as
      * they were rather than trimmed to what is known to be read.
      *
      * 0s rather than null: Canton reads the field as a non-negative finite
@@ -1785,7 +1813,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
     private static final String STR_WAIT_NETWORK = "Waiting for the network";
 
     /**
-     * The vendor's own words when a validator gives up on scan - D-687, D-883.
+     * The vendor's own words when a validator gives up on scan.
      * Read off `splice.out`, which carries Splice's WARN and ERROR lines.
      */
     static final String STR_SCAN_NOT_SERVING = "Getting BFT scan connection failed";
@@ -1804,7 +1832,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * A MACHINE WITH A PROXY MUST NOT PROXY LOOPBACK - `todo.md` W-14,
+     * A MACHINE WITH A PROXY MUST NOT PROXY LOOPBACK,
      * measured 2026-10-13 on a Windows guest whose JVMs all carry
      * `-Dhttp.proxyHost` and no `http.nonProxyHosts` in `JAVA_TOOL_OPTIONS`.
      * Every validator's call to scan at `127.0.0.1:30050` arrived at the proxy
@@ -1834,7 +1862,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
         return strHere.isEmpty() ? strAdd : strHere + " " + strAdd;
     }
 
-    /** As many restarts as `ready.py` waits through on BaseNet - D-883. */
+    /** As many restarts as `ready.py` waits through on BaseNet. */
     private static final int N_SPLICE_RESTART_MAX = 6;
 
 
@@ -1852,6 +1880,9 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
                 ? TIMEOUT_GATE_WINDOWS : TIMEOUT_GATE);
         int cntUp = 0;
         while (Instant.now().isBefore(instEnd)) {
+            // A STOP ENDS THE WAIT: its processes end, and that is no failure
+            // to report.
+            requireOpen();
             boolean flagAll = true;
             for (Map.Entry<String, Boolean> entry : mapGate.entrySet()) {
                 if (Boolean.TRUE.equals(entry.getValue()))
@@ -1929,13 +1960,13 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * SPLICE IS STARTED AGAIN WHEN A VALIDATOR GAVE UP ON SCAN - `todo.md`
-     * W-14, measured on Windows 2026-10-13 with Splice 0.9.1.
+     * SPLICE IS STARTED AGAIN WHEN A VALIDATOR GAVE UP ON SCAN,
+     * measured on Windows 2026-10-13 with Splice 0.9.1.
      *
      * A validator that cannot reach scan while scan is still being founded
      * fails its initialization with "Getting BFT scan connection failed" -
-     * D-687, the vendor's cold-founding start order. On Kubernetes only that
-     * pod restarts and the next start finds scan serving - D-883. Here every
+     * the vendor's cold-founding start order. On Kubernetes only that
+     * pod restarts and the next start finds scan serving. Here every
      * Splice app runs in ONE JVM, so the same failure ends the whole
      * namespace, and on a slower founding it did: the validators gave up
      * at 02:53:06, under two minutes in, while the SV was still initializing
@@ -2015,9 +2046,9 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * RETRIED - `todo.md` W-14. Windows refuses a delete while any handle is
+     * RETRIED. Windows refuses a delete while any handle is
      * still open, and a postmaster that has just been stopped closes its files
-     * a moment after its process exits; the Windows runs of D-607 and D-608
+     * a moment after its process exits; the runs on Windows
      * retried for that reason. On Linux the first pass succeeds and nothing
      * changes.
      *
@@ -2117,7 +2148,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * THE TWO JVMS OWN FILES AND THE OTHER TWO DO NOT - D-791. postgres is
+     * THE TWO JVMS OWN FILES AND THE OTHER TWO DO NOT. postgres is
      * Zonky's embedded server and the pages are served in this process, so a
      * path for either would name a file nobody writes.
      *
@@ -2154,7 +2185,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
 
     /**
-     * KNOWN BEFORE A START, which is where this differs from the Sandbox: the
+     * KNOWN BEFORE A START: the
      * ports come from the numbering this runner was built with, not from
      * something a run decides. A caller that wants to know whether they
      * ANSWER asks {@link #healthOf} or the status file.
@@ -2174,8 +2205,7 @@ public final class LocalNetRunner implements AutoCloseable, StackService_i {
 
     /**
      * Properties by hand rather than through {@link java.util.Properties},
-     * which writes a timestamp comment and reorders the keys - the same reason
-     * `ReadyReport.writeTo` does it by hand.
+     * which writes a timestamp comment and reorders the keys.
      *
      * @throws IOException when the run directory refuses it
      */

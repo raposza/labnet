@@ -34,13 +34,13 @@ class SetupRunnerSnapshotTest {
     /** ONE DESCRIPTION FILE SERVES SEVERAL INSTALLS: the domain is the start's. */
     @Test
     void theWebDomainOfAStartReplacesTheFilesAndNothingElse() {
-        SetupDescription setup = new SetupDescription(Path.of("/x/pontes.labnet.json"),
-                "pontes", "0.11.0", "pontes.localhost", "raposza-oidc", List.of(), List.of());
+        SetupDescription setup = new SetupDescription(Path.of("/x/demo.labnet.json"),
+                "demo", "0.11.0", "demo.localhost", "raposza-oidc", List.of(), List.of());
 
         SetupDescription setupOn = SetupRunner.setupOn(setup, "*.Demo.Corp.Local");
 
         assertEquals("demo.corp.local", setupOn.strDomainWeb());
-        assertEquals("pontes", setupOn.strName());
+        assertEquals("demo", setupOn.strName());
         assertEquals(setup.file(), setupOn.file());
         assertEquals(setup, SetupRunner.setupOn(setup, null));
         assertEquals(setup, SetupRunner.setupOn(setup, " "));

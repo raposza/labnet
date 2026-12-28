@@ -34,8 +34,8 @@ import java.util.stream.Stream;
  *
  * `bin/splice-node daemon -c &lt;empty file&gt; --log-file-name &lt;file&gt;`,
  * in a temporary directory that is removed afterwards - on Windows the same
- * arguments to the JVM the script would have started, {@link SpliceLaunch},
- * `todo.md` W-14. MEASURED at his console, 2026-09-23, on both bundles:
+ * arguments to the JVM the script would have started, {@link SpliceLaunch}.
+ * MEASURED at his console, 2026-09-23, on both bundles:
  *
  * <pre>
  *   0.8.1  exit 1    2154 ms  log file written   GENERIC_CONFIG_ERROR - Key not found: 'canton'
@@ -153,7 +153,7 @@ public final class SpliceCheck {
      * @return null when the bundle starts, else why not
      */
     static String strWhyNotRun(Path dirBundle) {
-        // THE LAUNCHER THIS MACHINE CAN RUN - `todo.md` W-14. The bundle's
+        // THE LAUNCHER THIS MACHINE CAN RUN. The bundle's
         // only launcher is a shell script, so on Windows the JVM it ends in is
         // started directly; SpliceLaunch says how. The verdict is read the
         // same way on both, because it is read off the log and the vendor's

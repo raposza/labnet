@@ -26,7 +26,7 @@ class LocalNetAuthTest {
 
     @Test
     void forTheParticipantsOnlyTheProvidersEntryStandsBesideTheBundles() {
-        LocalNetAuth auth = LocalNetAuth.ofJwksParticipants(STR_URL_JWKS, "labnet-pontes",
+        LocalNetAuth auth = LocalNetAuth.ofJwksParticipants(STR_URL_JWKS, "labnet-demo",
                 Duration.ofHours(24));
 
         String strConf = auth.strConfCanton("seller");
@@ -35,7 +35,7 @@ class LocalNetAuthTest {
         assertTrue(strConf.contains("target-audience = ${AUTH_SELLER_AUDIENCE}"), strConf);
         assertTrue(strConf.contains("type = jwt-jwks"), strConf);
         assertTrue(strConf.contains("url = \"" + STR_URL_JWKS + "\""), strConf);
-        assertTrue(strConf.contains("target-audience = \"labnet-pontes\""), strConf);
+        assertTrue(strConf.contains("target-audience = \"labnet-demo\""), strConf);
         assertTrue(strConf.contains("max-token-life = 86400s"), strConf);
         // THE BUNDLE'S ENTRY FIRST - the type comment.
         assertTrue(strConf.indexOf("unsafe-jwt-hmac-256") < strConf.indexOf("jwt-jwks"), strConf);
@@ -44,7 +44,7 @@ class LocalNetAuthTest {
 
     @Test
     void forTheParticipantsOnlyTheSpliceAppsKeepTheBundlesVerifier() {
-        LocalNetAuth auth = LocalNetAuth.ofJwksParticipants(STR_URL_JWKS, "labnet-pontes",
+        LocalNetAuth auth = LocalNetAuth.ofJwksParticipants(STR_URL_JWKS, "labnet-demo",
                 Duration.ofHours(24));
 
         assertEquals("", auth.strConfSpliceOverride(List.of("sv", "seller")));

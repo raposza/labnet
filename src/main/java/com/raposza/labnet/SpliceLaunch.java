@@ -11,24 +11,23 @@ import java.util.Locale;
 
 /**
  * How a Splice bundle is started on this machine, and what has to be on disk
- * before it can be - `todo.md` W-14.
+ * before it can be.
  *
  * <h2>The bundle carries one launcher, and it is a Unix shell script</h2>
  *
  * `splice-node/bin/` holds exactly one file, `splice-node`, a `#!/bin/sh`
- * script - listed from `0.8.3_splice-node.tar.gz`, D-920. Windows cannot
- * execute it, so until this class every Splice the released Sandbox installed
- * on Windows failed its start check and was removed again.
+ * script - listed from `0.8.3_splice-node.tar.gz`. Windows cannot
+ * execute it, so a start check that runs the script fails there.
  *
  * <h2>On Windows the JVM is started directly, as the script itself does</h2>
  *
  * The script's own last statement is `exec java -XX:+CrashOnOutOfMemoryError
  * -Dprog.home=$PROG_HOME -Dprog.version=$PROG_VERSION -cp
  * $PROG_HOME/lib/splice-node.jar org.lfdecentralizedtrust.splice.SpliceApp
- * "$@"`, read off the bundle - D-601. That is what is run there.
+ * "$@"`, read off the bundle. That is what is run there.
  * `prog.revision` is a per-release git sha baked into the script and nothing
  * on this side can derive it, so it is not set; LabNet ran on Windows
- * without it - D-607, D-611.
+ * without it.
  *
  * <h2>Linux is unchanged</h2>
  *
@@ -48,16 +47,16 @@ import java.util.Locale;
  */
 public final class SpliceLaunch {
 
-    /** The jar the script runs, relative to the bundle - D-601. */
+    /** The jar the script runs, relative to the bundle. */
     public static final String STR_JAR = "lib/splice-node.jar";
 
-    /** The main class the script names - D-601. */
+    /** The main class the script names. */
     public static final String STR_MAIN = "org.lfdecentralizedtrust.splice.SpliceApp";
 
-    /** `PROG_VERSION` in the script is the jar's file name, literally - D-601. */
+    /** `PROG_VERSION` in the script is the jar's file name, literally. */
     public static final String STR_PROG_VERSION = "splice-node.jar";
 
-    /** The script's one JVM option - D-601. */
+    /** The script's one JVM option. */
     public static final String STR_OPT_OOM = "-XX:+CrashOnOutOfMemoryError";
 
     private SpliceLaunch() {

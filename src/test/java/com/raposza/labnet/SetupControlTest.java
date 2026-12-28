@@ -50,7 +50,7 @@ class SetupControlTest {
 
             @Override
             public String strName() {
-                return "pontes";
+                return "demo";
             }
 
 
@@ -75,7 +75,7 @@ class SetupControlTest {
             @Override
             public List<SetupControl.AppState> lstApp() {
                 return List.of(
-                        new SetupControl.AppState("pontes-mock", null, 30261, true, true, null),
+                        new SetupControl.AppState("demo-mock", null, 30261, true, true, null),
                         new SetupControl.AppState("intermediary-api", "intermediary", 30262,
                                 flagApiRunning, flagApiRunning, fileLog));
             }
@@ -95,7 +95,7 @@ class SetupControlTest {
             @Override
             public List<SetupControl.PageLink> lstPage() {
                 return List.of(new SetupControl.PageLink("Amulet Scan",
-                        "http://scan.pontes.local:31230"));
+                        "http://scan.demo.local:31230"));
             }
 
 
@@ -186,8 +186,8 @@ class SetupControlTest {
                 "http://evil.example"));
         assertEquals(403, nPost("/api/snapshots/old/delete", "Origin", "http://evil.example"));
         // BEHIND THE ENTRY POINT: another host of the same domain is another origin.
-        assertEquals(403, nPost(strStop, "Origin", "http://seller.pontes.local:31230",
-                LocalNetWeb.STR_HEADER_FORWARDED_HOST, "labnet.pontes.local:31230"));
+        assertEquals(403, nPost(strStop, "Origin", "http://seller.demo.local:31230",
+                LocalNetWeb.STR_HEADER_FORWARDED_HOST, "labnet.demo.local:31230"));
         assertTrue(lstActed.isEmpty(), lstActed.toString());
         // A GET IS LEFT AS IT IS.
         assertEquals(200, client.send(HttpRequest.newBuilder(
@@ -202,7 +202,7 @@ class SetupControlTest {
             throws IOException, InterruptedException {
         String strOwn = "http://127.0.0.1:" + control.nPortBound();
 
-        // WITHOUT AN ORIGIN: curl, the Sandbox GUI as a client.
+        // WITHOUT AN ORIGIN: curl, or another program.
         assertEquals(200, send("POST", "/api/apps/intermediary-api/stop").statusCode());
         // THE PAGE'S OWN fetch, straight on the loopback port.
         assertEquals(200, nPost("/api/apps/intermediary-api/start", "Origin", strOwn,
@@ -211,8 +211,8 @@ class SetupControlTest {
                 strOwn.toUpperCase(java.util.Locale.ROOT)));
         // AND BEHIND THE ENTRY POINT, which states the host it was asked for.
         assertEquals(200, nPost("/api/snapshots/old/delete", "Origin",
-                "http://labnet.pontes.local:31230", LocalNetWeb.STR_HEADER_FORWARDED_HOST,
-                "labnet.pontes.local:31230"));
+                "http://labnet.demo.local:31230", LocalNetWeb.STR_HEADER_FORWARDED_HOST,
+                "labnet.demo.local:31230"));
         assertEquals(List.of("stop intermediary-api", "start intermediary-api",
                 "restart intermediary-api", "snapshot delete old"), lstActed);
     }
@@ -224,7 +224,7 @@ class SetupControlTest {
 
         assertEquals(200, response.statusCode());
         JsonNode node = new ObjectMapper().readTree(response.body());
-        assertEquals("pontes", node.get("name").asText());
+        assertEquals("demo", node.get("name").asText());
         assertEquals("0.11.0", node.get("splice").asText());
         assertEquals("intermediary", node.get("participants").get(1).asText());
         assertEquals("http://127.0.0.1:30260", node.get("identity").get("issuer").asText());
@@ -253,7 +253,7 @@ class SetupControlTest {
         assertTrue(nodeSv.get("url").isNull());
         assertEquals(false, nodeSv.get("log").asBoolean());
         assertEquals("Amulet Scan", node.get("pages").get(0).get("title").asText());
-        assertEquals("http://scan.pontes.local:31230",
+        assertEquals("http://scan.demo.local:31230",
                 node.get("pages").get(0).get("url").asText());
 
         JsonNode nodeOidc = new ObjectMapper().readTree(
@@ -281,7 +281,7 @@ class SetupControlTest {
         assertEquals("intermediary-api stop done", node.get("result").asText());
         assertEquals(false, node.get("app").get("running").asBoolean());
         // AND THE OTHER APP WAS NOT TOUCHED.
-        node = new ObjectMapper().readTree(send("GET", "/api/apps/pontes-mock").body());
+        node = new ObjectMapper().readTree(send("GET", "/api/apps/demo-mock").body());
         assertTrue(node.get("running").asBoolean());
     }
 
@@ -293,7 +293,7 @@ class SetupControlTest {
         assertEquals(200, response.statusCode());
         assertEquals("two\nthree\n", response.body());
         // AN APP WITHOUT A LOG YET has an empty one.
-        assertEquals("", send("GET", "/api/apps/pontes-mock/log").body());
+        assertEquals("", send("GET", "/api/apps/demo-mock/log").body());
     }
 
 

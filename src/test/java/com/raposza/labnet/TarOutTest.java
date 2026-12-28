@@ -56,11 +56,11 @@ class TarOutTest {
     void aShortNameAndALongOneAreWrittenAsTarReadsThem() throws IOException {
         Path file = dirTmp.resolve("page.html");
         Files.writeString(file, "hello");
-        String strLong = "labnet-pontes/splice/0.11.0/splice-node/docs/html/" + "d/".repeat(40)
+        String strLong = "labnet-demo/splice/0.11.0/splice-node/docs/html/" + "d/".repeat(40)
                 + "version_information.html";
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (TarOut tar = new TarOut(bytes)) {
-            tar.bytes("labnet-pontes/bin/start.sh", "#!x\n".getBytes(StandardCharsets.UTF_8),
+            tar.bytes("labnet-demo/bin/start.sh", "#!x\n".getBytes(StandardCharsets.UTF_8),
                     true, 1000L);
             tar.file(strLong, file, false);
         }
@@ -69,7 +69,7 @@ class TarOutTest {
         // header, 4 bytes, long-name header, the name, header, 5 bytes, the end.
         assertEquals(8 * TarOut.N_BLOCK, arr.length);
 
-        assertEquals("labnet-pontes/bin/start.sh", strField(arr, 0, 100));
+        assertEquals("labnet-demo/bin/start.sh", strField(arr, 0, 100));
         assertEquals(0755, nOctal(arr, 100, 8));
         assertEquals(4, nOctal(arr, 124, 12));
         assertEquals(1000, nOctal(arr, 136, 12));

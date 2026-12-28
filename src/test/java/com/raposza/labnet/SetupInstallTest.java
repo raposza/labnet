@@ -34,12 +34,12 @@ class SetupInstallTest {
         Path file = dirTmp.resolve("install/labnet.properties");
         List<String> lstSaid = new ArrayList<>();
 
-        SetupInstall install = SetupInstall.readOrWrite(file, "pontes.localhost", lstSaid::add);
+        SetupInstall install = SetupInstall.readOrWrite(file, "demo.localhost", lstSaid::add);
 
         assertTrue(Files.isRegularFile(file));
         assertEquals(2, lstSaid.size());
         assertTrue(lstSaid.get(0).contains(file.toString()), lstSaid.get(0));
-        assertEquals("pontes.localhost", install.strDomainWeb());
+        assertEquals("demo.localhost", install.strDomainWeb());
         assertEquals("127.0.0.1", install.strBindWeb());
         assertEquals(30010, install.nPortFirst());
         assertEquals(31000, install.nPortUiFirst());

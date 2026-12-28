@@ -18,15 +18,11 @@ import java.util.Properties;
 /**
  * What a LabNet snapshot records, and when it may be started on.
  *
- * THE KEY IS THREE THINGS THERE, not one. A Sandbox cluster was written by one
- * Canton; a LabNet cluster was written by a Splice BUNDLE and a Canton JAR,
- * and Canton's topology state names the ports it was founded on - `Founding`'s
- * type comment, and `exploration_2026-09-21_post_close.md` C2. A restore that
+ * THE KEY IS THREE THINGS THERE, not one. A LabNet cluster was written by a
+ * Splice BUNDLE and a Canton JAR, and Canton's topology state names the ports
+ * it was founded on. A restore that
  * checked only the Canton would hand a participant a store another generation
  * wrote, which it discovers some way into a start as a failure about topology.
- *
- * MOVED HERE FROM RAPOSZA TECH, 2026-12-16. The two cases that need Tech's
- * `propsOfForm` and `VersionKey` stay there; a setup's cases are new.
  *
  * Author Claude/bentzn
  */
@@ -50,8 +46,7 @@ class SnapshotRulesLocalNetTest {
 
 
     /**
-     * A-35 (b): `propsOfRun` read `form.selected()`, which is ALWAYS null on
-     * this topology, so the founding snapshot recorded an empty Canton version.
+     * A founding snapshot once recorded an empty Canton version.
      * Harmless while the key carried the discriminators; not harmless the
      * moment `strDisagreement` compares them.
      */
@@ -112,7 +107,7 @@ class SnapshotRulesLocalNetTest {
         String strKey = "splice0.8.1_3.5.13-open_source_p22010-32101";
 
         Snapshots snapLocalNet = Snapshots.ofLocalNet(strKey);
-        Snapshots snapSetup = Snapshots.ofSetup("pontes_splice0.11.0_canton3.8.1_p30010-32101");
+        Snapshots snapSetup = Snapshots.ofSetup("demo_splice0.11.0_canton3.8.1_p30010-32101");
 
         assertEquals(Snapshots.dirRootAll().resolve(Snapshots.STR_DIR_LOCALNET)
                 .resolve(Snapshots.strEncode(strKey)).toAbsolutePath().normalize(),
@@ -127,28 +122,28 @@ class SnapshotRulesLocalNetTest {
 
     @Test
     void aSetupsSnapshotRecordsItsNameParticipantsAndPqs() {
-        Properties props = SnapshotRules.propsOfSetup("pontes", "0.11.0", "3.8.1",
+        Properties props = SnapshotRules.propsOfSetup("demo", "0.11.0", "3.8.1",
                 List.of("sv", "seller", "buyer", "intermediary"), List.of("intermediary"), 30010,
                 32101);
 
-        assertEquals("pontes", props.getProperty(SnapshotRules.STR_KEY_SETUP));
+        assertEquals("demo", props.getProperty(SnapshotRules.STR_KEY_SETUP));
         assertEquals("sv,seller,buyer,intermediary",
                 props.getProperty(SnapshotRules.STR_KEY_PARTICIPANTS));
         assertEquals("intermediary", props.getProperty(Snapshots.STR_KEY_PQS));
         assertEquals("0.11.0", props.getProperty(Snapshots.STR_KEY_SPLICE));
         assertEquals("3.8.1", props.getProperty(Snapshots.STR_KEY_CANTON));
         assertEquals("30010-32101", props.getProperty(Snapshots.STR_KEY_PORTS));
-        assertEquals("pontes_splice0.11.0_canton3.8.1_p30010-32101",
-                SnapshotRules.strKeyOfSetup("pontes", "0.11.0", "3.8.1", 30010, 32101));
+        assertEquals("demo_splice0.11.0_canton3.8.1_p30010-32101",
+                SnapshotRules.strKeyOfSetup("demo", "0.11.0", "3.8.1", 30010, 32101));
     }
 
 
     @Test
     void aSetupWithOtherParticipantsIsRefused() {
         String strWhy = SnapshotRules.strDisagreement(
-                SnapshotRules.propsOfSetup("pontes", "0.11.0", "3.8.1",
+                SnapshotRules.propsOfSetup("demo", "0.11.0", "3.8.1",
                         List.of("sv", "seller", "buyer"), List.of(), 30010, 32101),
-                SnapshotRules.propsOfSetup("pontes", "0.11.0", "3.8.1",
+                SnapshotRules.propsOfSetup("demo", "0.11.0", "3.8.1",
                         List.of("sv", "seller", "buyer", "intermediary"), List.of(), 30010,
                         32101));
 
@@ -157,9 +152,9 @@ class SnapshotRulesLocalNetTest {
         // WHICH UNITS RUN PQS IS RECORDED, NOT COMPARED: a database that is
         // there and not read costs nothing, and one that is missing is made.
         assertNull(SnapshotRules.strDisagreement(
-                SnapshotRules.propsOfSetup("pontes", "0.11.0", "3.8.1", List.of("sv", "seller"),
+                SnapshotRules.propsOfSetup("demo", "0.11.0", "3.8.1", List.of("sv", "seller"),
                         List.of(), 30010, 32101),
-                SnapshotRules.propsOfSetup("pontes", "0.11.0", "3.8.1", List.of("sv", "seller"),
+                SnapshotRules.propsOfSetup("demo", "0.11.0", "3.8.1", List.of("sv", "seller"),
                         List.of("seller"), 30010, 32101)));
     }
 

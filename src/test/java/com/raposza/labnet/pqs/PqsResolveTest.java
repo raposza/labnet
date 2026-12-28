@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link PqsInstallations#resolve}: the staged alias, then the DPM cache, then
- * the jar the settings name - raposza/tools#4.
+ * the jar the settings name.
  *
  * The banner is a map rather than a JVM launch, so the order is asserted on a
  * machine with no scribe at all.

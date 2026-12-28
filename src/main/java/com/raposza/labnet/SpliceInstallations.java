@@ -26,13 +26,12 @@ import com.raposza.runtime.settings.RaposzaHome;
  *
  * <h2>Where they are, and why that directory</h2>
  *
- * `~/.splice/&lt;version&gt;/splice-node/`. D-305 settles the location: `~/.splice`
- * is ours the way `~/.pqs` is, and the archive is never deleted -
- * `canton_inventory.md` section 694 lists the bundles staged there. The layout
+ * `~/.splice/&lt;version&gt;/splice-node/`: `~/.splice`
+ * is ours the way `~/.pqs` is, and the archive is never deleted. The layout
  * is the vendor's own: the release tarball unpacks to `splice-node/`, so the
  * version is the directory ABOVE it.
  *
- * <b>`dir.splice` moves the bundles and nothing else - todo.md A-45.</b> A
+ * <b>`dir.splice` moves the bundles and nothing else.</b> A
  * directory set there is where they are looked for and where a download from
  * the window lands, laid out the same way. LabNet's run directory
  * {@link #STR_DIR_RUN} stays under `~/.splice` whatever it says - the
@@ -42,7 +41,7 @@ import com.raposza.runtime.settings.RaposzaHome;
  *
  * {@link SpliceLaunch#isInstalled} is the same condition {@link LocalNetRunner#of}
  * refuses on, deliberately - `bin/splice-node` executable on Linux,
- * `lib/splice-node.jar` on Windows, W-14: a list that offered a version the runner then
+ * `lib/splice-node.jar` on Windows: a list that offered a version the runner then
  * rejects would move the failure from the dropdown to the start, where it
  * costs a minute instead of nothing. A half-extracted bundle is therefore not
  * listed rather than listed and broken.
@@ -52,7 +51,7 @@ import com.raposza.runtime.settings.RaposzaHome;
  * numeric comparison per segment orders them the way a reader expects, and
  * anything that does not parse sorts last rather than throwing.
  *
- * <h2>What a bundle says it was built with - todo.md A-39</h2>
+ * <h2>What a bundle says it was built with</h2>
  *
  * Every bundle carries the vendor's own statement of the Canton and Daml SDK
  * versions it was built with, as the rendered page {@link #STR_FILE_VERSIONS}.
@@ -65,8 +64,8 @@ import com.raposza.runtime.settings.RaposzaHome;
  * THE DROPDOWN SHOWS THE SDK AND NOT THE PAGE'S CANTON. The page's Canton is
  * the vendor's IMAGE pin: for 0.7.3 it states
  * `3.5.14-snapshot.20260815.19176.0.v65fa04f6`, which is `docker/canton:0.7.3`,
- * while `lib/splice-node.jar` carries `3.5.0-snapshot` - `splice_inventory.md`
- * section 5. Neither is necessarily the Canton a native stack runs, so it is
+ * while `lib/splice-node.jar` carries `3.5.0-snapshot`.
+ * Neither is necessarily the Canton a native stack runs, so it is
  * kept in {@link Versions} and not shown beside the version.
  *
  * The page's source substitutes `|daml_sdk_version|` and friends at build time,
@@ -78,7 +77,7 @@ import com.raposza.runtime.settings.RaposzaHome;
  */
 public final class SpliceInstallations {
 
-    /** The directory under the home directory, per D-305. */
+    /** The directory under the home directory. */
     public static final String STR_DIR = ".splice";
 
     /** What the release tarball unpacks to, inside the version directory. */
@@ -86,8 +85,8 @@ public final class SpliceInstallations {
 
     /**
      * LABNET'S OWN KEY in the Raposza settings file - `RaposzaHome`, his
-     * decision of 2026-12-13. Raposza Tech reads the same key out of the same
-     * file, so the Sandbox and LabNet agree on where the bundles are.
+     * decision of 2026-12-13. Whatever else reads that file finds the bundles
+     * where LabNet does.
      */
     public static final String STR_KEY_DIR_SPLICE = "dir.splice";
 

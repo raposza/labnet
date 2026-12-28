@@ -29,9 +29,9 @@ class SetupDescriptionTest {
     static final String STR_EXAMPLE = """
             {
               "format": 2,
-              "name": "pontes",
+              "name": "demo",
               "splice": "0.11.0",
-              "web": { "domain": "pontes.local" },
+              "web": { "domain": "demo.local" },
               "identity": { "provider": "raposza-oidc" },
               "units": [
                 {
@@ -47,7 +47,7 @@ class SetupDescriptionTest {
                       "jar": "apps/intermediary-api.jar",
                       "health": "/actuator/health",
                       "user": "operator",
-                      "links": ["pontes-bridge"],
+                      "links": ["demo-bridge"],
                       "settings": { "some.app.key": "value" },
                       "secrets": { "some.app.secret": "intermediary/some-secret" }
                     },
@@ -69,19 +69,19 @@ class SetupDescriptionTest {
               ],
               "standalone": [
                 {
-                  "name": "pontes-bridge",
+                  "name": "demo-bridge",
                   "scope": "standalone",
-                  "jar": "apps/pontes-bridge.jar",
+                  "jar": "apps/demo-bridge.jar",
                   "health": "/actuator/health",
-                  "links": ["pontes-mock"],
+                  "links": ["demo-mock"],
                   "web": { "host": "bridge" }
                 },
                 {
-                  "name": "pontes-mock",
+                  "name": "demo-mock",
                   "scope": "test",
-                  "jar": "apps/pontes-mock.jar",
+                  "jar": "apps/demo-mock.jar",
                   "health": "/mock/",
-                  "web": { "host": "pontes" }
+                  "web": { "host": "demo" }
                 }
               ]
             }
@@ -92,7 +92,7 @@ class SetupDescriptionTest {
 
 
     private Path fileOf(String strJson) throws IOException {
-        Path file = dirTmp.resolve("pontes.labnet.json");
+        Path file = dirTmp.resolve("demo.labnet.json");
         Files.writeString(file, strJson);
         return file;
     }
@@ -104,8 +104,8 @@ class SetupDescriptionTest {
      * @return a whole file around them
      */
     private static String strSetup(String strUnits, String strStandalone) {
-        return "{ \"format\": 2, \"name\": \"pontes\", \"splice\": \"0.11.0\","
-                + " \"web\": { \"domain\": \"pontes.local\" },"
+        return "{ \"format\": 2, \"name\": \"demo\", \"splice\": \"0.11.0\","
+                + " \"web\": { \"domain\": \"demo.local\" },"
                 + " \"identity\": { \"provider\": \"raposza-oidc\" },"
                 + " \"units\": [" + strUnits + "], \"standalone\": [" + strStandalone + "] }";
     }
@@ -148,9 +148,9 @@ class SetupDescriptionTest {
     void theFormatsOwnExampleIsRead() throws IOException {
         SetupDescription setup = SetupDescription.read(fileOf(STR_EXAMPLE));
 
-        assertEquals("pontes", setup.strName());
+        assertEquals("demo", setup.strName());
         assertEquals("0.11.0", setup.strSplice());
-        assertEquals("pontes.local", setup.strDomainWeb());
+        assertEquals("demo.local", setup.strDomainWeb());
         assertEquals("raposza-oidc", setup.strIdentityProvider());
 
         assertEquals(1, setup.lstUnit().size());
@@ -170,7 +170,7 @@ class SetupDescriptionTest {
                 appApi.fileJar());
         assertEquals("/actuator/health", appApi.strHealth());
         assertEquals("operator", appApi.strUser());
-        assertEquals(List.of("pontes-bridge"), appApi.lstLink());
+        assertEquals(List.of("demo-bridge"), appApi.lstLink());
         assertEquals(Map.of("some.app.key", "value"), appApi.mapSetting());
         assertEquals(Map.of("some.app.secret", "intermediary/some-secret"), appApi.mapSecret());
         SetupDescription.App appReports = unit.lstApp().get(1);
@@ -187,13 +187,13 @@ class SetupDescriptionTest {
 
         assertEquals(2, setup.lstStandalone().size());
         SetupDescription.Standalone bridge = setup.lstStandalone().get(0);
-        assertEquals("pontes-bridge", bridge.strName());
-        assertEquals("pontes-bridge", bridge.app().strName());
+        assertEquals("demo-bridge", bridge.strName());
+        assertEquals("demo-bridge", bridge.app().strName());
         assertNull(bridge.app().strUser());
-        assertEquals(List.of("pontes-mock"), bridge.app().lstLink());
+        assertEquals(List.of("demo-mock"), bridge.app().lstLink());
         assertEquals("bridge", bridge.front().strHost());
         assertNull(bridge.front().dirRoot());
-        assertEquals(Map.of("/", "pontes-bridge"), bridge.front().mapForward());
+        assertEquals(Map.of("/", "demo-bridge"), bridge.front().mapForward());
         assertEquals("/mock/", setup.lstStandalone().get(1).app().strHealth());
 
         // A BLANK AT EVERY POSITION NO UNIT HOLDS.
@@ -280,11 +280,11 @@ class SetupDescriptionTest {
     @Test
     void aLinkNamesAStandaloneAppOfTheFile() throws IOException {
         String strMessage = strRefusal(strSetup("",
-                "{ \"name\": \"pontes-bridge\", \"scope\": \"standalone\","
+                "{ \"name\": \"demo-bridge\", \"scope\": \"standalone\","
                         + " \"jar\": \"apps/bridge.jar\", \"health\": \"/h\","
-                        + " \"links\": [\"pontes-mock\"] }"));
+                        + " \"links\": [\"demo-mock\"] }"));
 
-        assertTrue(strMessage.contains("links to pontes-mock"), strMessage);
+        assertTrue(strMessage.contains("links to demo-mock"), strMessage);
     }
 
 
@@ -320,7 +320,7 @@ class SetupDescriptionTest {
 
     @Test
     void aWebRootIsAPathOrACoordinate() throws IOException {
-        String strCoordinate = "com.raposza.pontes:seller-app:0.1.0";
+        String strCoordinate = "com.example.demo:seller-app:0.1.0";
         SetupDescription setup = SetupDescription.read(fileOf(strSetup(strUnitWith("seller", 1,
                 ", \"apps\": [" + strApp("seller-app", "") + "], \"web\": {"
                         + " \"host\": \"seller\", \"root\": \"" + strCoordinate + "\","
@@ -328,7 +328,7 @@ class SetupDescriptionTest {
                 "")));
 
         Path dirWeb = SetupArtifacts.dirWebKept(strCoordinate);
-        assertTrue(dirWeb.endsWith("com/raposza/pontes/seller-app/0.1.0/seller-app-0.1.0-web"),
+        assertTrue(dirWeb.endsWith("com/example/demo/seller-app/0.1.0/seller-app-0.1.0-web"),
                 dirWeb.toString());
         assertEquals(dirWeb, setup.lstUnit().get(0).front().dirRoot());
         // ITS ZIP IS ONE TO FETCH, the jar named by a path is not.

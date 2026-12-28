@@ -64,11 +64,17 @@ import java.util.regex.Pattern;
  * <h2>The names end in `localhost` unless a stack is given a domain</h2>
  *
  * His decision of 2026-12-10: a stack on a server in a private network serves
- * its pages under a domain of that network - `app-user.wallet.demo.corp.local`,
+ * its pages under a domain of that network - `app-user-wallet.demo.corp.local`,
  * the names reaching the server by wildcard DNS - in place of `.localhost`,
  * which only the machine itself answers. Every name is then its label and
  * that domain, and nothing else about a page changes: {@link #lstSite} with a
  * domain builds them. The constants keep the `.localhost` names.
+ *
+ * ONE LABEL BEFORE A DOMAIN, NEVER TWO - ticket labnet-26, 2026-12-23. A
+ * certificate for `*.<domain>` covers one label, so under a domain a
+ * participant's pages are `&lt;role&gt;-wallet` and `&lt;role&gt;-ans`, and
+ * one wildcard certificate serves every page. Under `.localhost`, where no
+ * certificate is asked for, the names of 2026-10-04 stay.
  *
  * Author Claude/bentzn
  */
@@ -150,8 +156,18 @@ public final class LocalNetUi {
     /**
      * @param strPrefix the path prefix that selects this route
      * @param strUpstream scheme, host and port the request is forwarded to
+     * @param flagExact whether the path as it was sent, undecoded, has to BE
+     *        the prefix: then nothing below it is forwarded, and no `..` or
+     *        encoded character leads past it
      */
-    public record Route(String strPrefix, String strUpstream) {
+    public record Route(String strPrefix, String strUpstream, boolean flagExact) {
+
+        /**
+         * A route for a prefix and everything below it.
+         */
+        public Route(String strPrefix, String strUpstream) {
+            this(strPrefix, strUpstream, false);
+        }
     }
 
 
@@ -222,11 +238,15 @@ public final class LocalNetUi {
 
     /**
      * @param strRole sv, app-provider or app-user
-     * @param strHost a per-role page's upstream name
-     * @return the name that says whose page it is, `app-provider.wallet.localhost`
+     * @param strHost a per-role page's upstream name, one label and what
+     *        the names end in
+     * @return the name that says whose page it is, `app-provider.wallet.localhost`,
+     *         and under a domain `app-provider-wallet.demo.corp.local` - the
+     *         class comment
      */
     public static String strHostRole(String strRole, String strHost) {
-        return strRole + "." + strHost;
+        String strDomain = strHost.substring(strHost.indexOf('.') + 1);
+        return strRole + (STR_DOMAIN_DEFAULT.equals(strDomain) ? "." : "-") + strHost;
     }
 
 

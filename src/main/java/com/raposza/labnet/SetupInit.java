@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 
 /**
  * A setup's INIT FILE: the parties, users and first contracts a fresh LabNet
- * is loaded with - plan `pontes-demo.md` 2.1, decision 24 of
+ * is loaded with - decision 24 of
  * `labnet-app-platform.md`. His word of 2026-12-17 07:33: it "is not an
  * actual export of thousands of records/contract. It's an 'init' with
  * participants, users, parties and maybe a few initial contracts", plain
@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
  *                "actAs": ["alice"], "readAs": [] } ],
  *   "steps": [
  *     { "unit": "intermediary", "user": "registrar",
- *       "create": "#raposza-token-registry:Registry:Registry",
+ *       "create": "#demo-registry:Registry:Registry",
  *       "args": { "admin": "@registry" }, "label": "registry" },
  *     { "unit": "intermediary", "user": "registrar", "exercise": "registry",
  *       "choice": "Mint", "args": { "owner": "@seller/operator" },

@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 /**
- * The staging root as HOCON gets it - `todo.md` W-14, D-601. A Windows path
+ * The staging root as HOCON gets it. A Windows path
  * written with backslashes into a quoted HOCON string turns `\n` into a newline
  * and fails on `\U`; written with forward slashes it parses and Windows opens
  * it unchanged.

@@ -3,15 +3,23 @@
 package com.raposza.labnet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.raposza.runtime.process.AppSpec;
+import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -19,11 +27,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * How a setup's identity provider is found and started, and what is sent to
- * it. Nothing is started and nothing is called.
+ * How a setup's identity provider is found, downloaded and started, and what
+ * is sent to it. No provider is started; the download is from a repository on
+ * loopback.
  *
  * Author Claude/bentzn
- * Generated 2026-12-16T06:22:34Z
+ * Generated 2026-12-16T06:22:34Z, the download 2026-12-18T18:22:59Z
  */
 class SetupIdentityTest {
 
@@ -51,7 +60,66 @@ class SetupIdentityTest {
 
     @Test
     void aPinnedJarThatIsNotThereIsNotReplacedByAnother() {
-        assertNull(SetupIdentity.fileJarFound(dirTmp.resolve("no-such.jar")));
+        Path fileJar = dirTmp.resolve("no-such.jar");
+
+        assertNull(SetupIdentity.fileJarFound(fileJar));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> SetupIdentity.fileJar(fileJar, strLine -> { }));
+        assertTrue(ex.getMessage().contains("no-such.jar"), ex.getMessage());
+    }
+
+
+    @Test
+    void aJarThatIsNotOnTheMachineIsDownloadedOnceAndKept() throws IOException {
+        String strPath = "com/raposza/oidc/raposza-oidc-server/0.5.1/"
+                + "raposza-oidc-server-0.5.1-app.jar";
+        byte[] arrJar = "a jar".getBytes(StandardCharsets.UTF_8);
+        List<String> lstAsked = new ArrayList<>();
+        HttpServer server = HttpServer.create(
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            String strAsked = exchange.getRequestURI().getPath();
+            lstAsked.add(strAsked + " "
+                    + exchange.getRequestHeaders().containsKey("Authorization"));
+            if (strAsked.equals("/maven2/" + strPath)) {
+                exchange.sendResponseHeaders(200, arrJar.length);
+                exchange.getResponseBody().write(arrJar);
+            }
+            else {
+                exchange.sendResponseHeaders(404, -1);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            String strHost = "http://127.0.0.1:" + server.getAddress().getPort();
+            SetupArtifacts.Repository repository =
+                    new SetupArtifacts.Repository(strHost + "/maven2", "", "", "a test");
+            Path dirRepo = dirTmp.resolve("repository");
+            List<String> lstLine = new ArrayList<>();
+
+            Path fileJar = SetupIdentity.fileJarFetched(repository, dirRepo, lstLine::add);
+
+            assertEquals(dirRepo.resolve(strPath), fileJar);
+            assertEquals("a jar", Files.readString(fileJar));
+            assertTrue(lstLine.get(0).startsWith("  fetched  " + strPath), lstLine.get(0));
+            // KEPT: not asked for again, and no login was sent.
+            assertEquals(fileJar, SetupIdentity.fileJarFetched(repository, dirRepo, lstLine::add));
+            assertTrue(lstLine.get(1).startsWith("  kept     " + strPath), lstLine.get(1));
+            assertEquals(List.of("/maven2/" + strPath + " false"), lstAsked);
+
+            // ONE THAT CANNOT BE DOWNLOADED says how to go on.
+            Path dirOther = dirTmp.resolve("other");
+            IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                    () -> SetupIdentity.fileJarFetched(new SetupArtifacts.Repository(
+                            strHost + "/empty", "", "", "a test"), dirOther, lstLine::add));
+            assertTrue(ex.getMessage().contains("answered 404"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("--oidc-jar"), ex.getMessage());
+            assertFalse(Files.exists(dirOther.resolve(strPath)));
+        }
+        finally {
+            server.stop(0);
+        }
     }
 
 

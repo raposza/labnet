@@ -50,7 +50,7 @@ import java.util.function.ToIntFunction;
  * with an admin right or a right over any party, and the parties those act
  * or read as; a user whose primary party is one of those - Splice's own; a
  * party no user written out reaches. MEASURED on his run of 2026-12-17
- * 08:00 (supp s6xpt4k2, Pontes setup, Splice 0.11.0, Canton 3.8.1): every
+ * 08:00 (supp s6xpt4k2, three units, Splice 0.11.0, Canton 3.8.1): every
  * unit hosts a party `participant::<namespace>` and has a user named as the
  * unit, both Splice's; writing every hosted party out refused the export on
  * the second unit. A contract is not written out: a running ledger's

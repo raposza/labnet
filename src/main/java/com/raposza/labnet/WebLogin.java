@@ -25,14 +25,19 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * LABNET'S LOGIN, IN FRONT OF EVERY PAGE IT SERVES - ticket labnet-8, his
@@ -62,6 +67,19 @@ import java.util.function.Consumer;
  * password one is made, written there, owner-only where the file system
  * has POSIX permissions, and the start says where. Never in a bundle.
  *
+ * A USER PER PAGE - ticket labnet-23, his word of 2026-12-22 19:35: "We
+ * need different web users [...] Same password, different usernames." The
+ * same file states `login.<host>.user`, and `login.<host>.password` where
+ * the password is not `login.password`; `<host>` is the first part of the
+ * page's name. {@link #accountOf} says whose a page is, and a session opens
+ * its own user's pages only. Such a page's cookie is the host's own, so a
+ * sign-in there does not take the place of another page's.
+ *
+ * ONE PAGE IS EVERY USER'S - ticket labnet-28: the identity provider's
+ * sign-in, which the apps of every page send their people to
+ * ({@link #useHostOfAnyUser}). A session of any user the file states opens
+ * it.
+ *
  * THE SESSIONS ARE IN MEMORY: a restart asks for the login again. At
  * {@link #N_SESSION_MAX} sessions every one is dropped.
  *
@@ -70,7 +88,8 @@ import java.util.function.Consumer;
  * only a program on this machine reaches.
  *
  * Author Claude/bentzn
- * Generated 2026-12-17T06:57:52Z
+ * Generated 2026-12-17T06:57:52Z, a user per page 2026-12-22T19:55:25Z, a
+ * page of every user 2026-12-23T20:33:11Z
  */
 public final class WebLogin {
 
@@ -96,6 +115,21 @@ public final class WebLogin {
     /** What a reverse proxy that terminates TLS states the scheme in. */
     public static final String STR_HEADER_PROTO = "X-Forwarded-Proto";
 
+    /** A page's own user or password: `login.<host>.user`, `login.<host>.password`. */
+    private static final Pattern PAT_KEY_PAGE = Pattern.compile(
+            "login\\.([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\.(user|password)");
+
+    /** What {@link #strSecretNew} makes: {@link #N_BYTES_SECRET} bytes, base64url. */
+    private static final Pattern PAT_SECRET_MADE = Pattern.compile("[A-Za-z0-9_-]{32}");
+
+    /**
+     * THE NAMES EVERY PARTICIPANT'S PAGES SHARE, `wallet.<domain>` and its
+     * kind: whose such a page is, is the participant's to say and not the
+     * name's.
+     */
+    private static final Set<String> SET_LABEL_SHARED = Set.of(LocalNetUi.STR_LABEL_WALLET,
+            LocalNetUi.STR_LABEL_ANS, LocalNetUi.STR_LABEL_CANTON, LocalNetUi.STR_LABEL_JSON);
+
     /** At this many sessions every one is dropped. */
     static final int N_SESSION_MAX = 10000;
 
@@ -108,16 +142,55 @@ public final class WebLogin {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final String strUser;
-    private final String strPassword;
+    /** Stands for every user the file states; nobody signs in as it. */
+    private static final Account ACCOUNT_ANY = new Account("any", strSecretNew(), true);
+
+    /** Who opens a page that has no user of its own. */
+    private final Account accountMain;
+
+    /** The first part of a page's name to that page's own user. */
+    private final Map<String, Account> mapPage;
     private final Path fileSource;
-    private final Set<String> setSession = ConcurrentHashMap.newKeySet();
+
+    /** A session to its user. */
+    private final Map<String, String> mapSession = new ConcurrentHashMap<>();
 
     /** The stack's own checks of its pages; never handed out, never dropped. */
     private final String strSessionInternal = strSecretNew();
 
     /** The domain a cookie is set for, or null for the host's own. */
     private volatile String strDomainCookie;
+
+    /** The page every user opens, or null for none. */
+    private volatile String strHostAny;
+
+    /**
+     * Who opens a page.
+     *
+     * @param strUser the user
+     * @param strPassword the password
+     * @param flagOwn whether it is a page's own, stated for it
+     */
+    record Account(String strUser, String strPassword, boolean flagOwn) {
+
+        Account {
+            if (strUser == null || strUser.isBlank())
+                throw new IllegalArgumentException("a login needs a user");
+            if (strPassword == null || strPassword.isEmpty())
+                throw new IllegalArgumentException("a login needs a password");
+        }
+
+
+        /**
+         * A PASSWORD LABNET MADE IS NOT PRINTED. The file does not say who
+         * wrote it, so it is told by its shape.
+         *
+         * @return the password, or null when it is one LabNet made
+         */
+        String strPasswordShown() {
+            return PAT_SECRET_MADE.matcher(strPassword).matches() ? null : strPassword;
+        }
+    }
 
 
     /**
@@ -126,13 +199,91 @@ public final class WebLogin {
      * @param fileSource where they were read, for what is printed; may be null
      */
     public WebLogin(String strUser, String strPassword, Path fileSource) {
-        if (strUser == null || strUser.isBlank())
-            throw new IllegalArgumentException("a login needs a user");
-        if (strPassword == null || strPassword.isEmpty())
-            throw new IllegalArgumentException("a login needs a password");
-        this.strUser = strUser;
-        this.strPassword = strPassword;
+        this(strUser, strPassword, fileSource, Map.of());
+    }
+
+
+    /**
+     * @param strUser the user of every page without its own
+     * @param strPassword the password
+     * @param fileSource where they were read, for what is printed; may be null
+     * @param mapPageNew the first part of a page's name to its own user
+     * @throws IllegalArgumentException when one user has two passwords: a
+     *         session is its user's, so the weaker would open both pages
+     */
+    WebLogin(String strUser, String strPassword, Path fileSource,
+            Map<String, Account> mapPageNew) {
+        this.accountMain = new Account(strUser, strPassword, false);
+        this.mapPage = Collections.unmodifiableMap(new TreeMap<>(mapPageNew));
         this.fileSource = fileSource;
+        Map<String, String> mapPassword = new HashMap<>();
+        mapPassword.put(strUser, strPassword);
+        for (Account account : mapPage.values()) {
+            String strOther = mapPassword.putIfAbsent(account.strUser(), account.strPassword());
+            if (strOther != null && !strOther.equals(account.strPassword()))
+                throw new IllegalArgumentException(strWhere(fileSource) + "the user "
+                        + account.strUser() + " is stated with two passwords");
+        }
+    }
+
+
+    private static String strWhere(Path file) {
+        return file == null ? "" : file + ": ";
+    }
+
+
+    /**
+     * @param strKey a setting's name
+     * @return whether it states a page's own user or password
+     */
+    static boolean isKeyPage(String strKey) {
+        return PAT_KEY_PAGE.matcher(strKey).matches();
+    }
+
+
+    /**
+     * @param strPage the first part of a page's name
+     * @return the setting that states its user
+     */
+    static String strKeyUser(String strPage) {
+        return "login." + strPage + ".user";
+    }
+
+
+    /**
+     * @param strPage the first part of a page's name
+     * @return the setting that states its user's password
+     */
+    static String strKeyPassword(String strPage) {
+        return "login." + strPage + ".password";
+    }
+
+
+    /**
+     * @param props what the file states
+     * @param file the file, for what is said
+     * @param strPasswordMain the password of a user stated without one
+     * @return the first part of a page's name to that page's own user
+     * @throws IllegalArgumentException for a password without its user
+     */
+    private static Map<String, Account> mapPageOf(Properties props, Path file,
+            String strPasswordMain) {
+        Map<String, Account> mapOut = new TreeMap<>();
+        for (String strKey : props.stringPropertyNames()) {
+            Matcher matcher = PAT_KEY_PAGE.matcher(strKey);
+            if (!matcher.matches())
+                continue;
+            String strPage = matcher.group(1);
+            String strUserPage = strOf(props, strKeyUser(strPage));
+            String strPasswordPage = strOf(props, strKeyPassword(strPage));
+            if (strUserPage == null && strPasswordPage != null)
+                throw new IllegalArgumentException(strWhere(file) + strKeyPassword(strPage)
+                        + " needs " + strKeyUser(strPage));
+            if (strUserPage != null)
+                mapOut.put(strPage, new Account(strUserPage,
+                        strPasswordPage == null ? strPasswordMain : strPasswordPage, true));
+        }
+        return mapOut;
     }
 
 
@@ -180,7 +331,8 @@ public final class WebLogin {
         String strUserNew = strUserRead == null ? STR_USER_DEFAULT : strUserRead;
         String strPasswordRead = strOf(props, STR_KEY_PASSWORD);
         if (strPasswordRead != null)
-            return new WebLogin(strUserNew, strPasswordRead, fileAbs);
+            return new WebLogin(strUserNew, strPasswordRead, fileAbs,
+                    mapPageOf(props, fileAbs, strPasswordRead));
 
         String strPasswordNew = strSecretNew();
         StringBuilder bld = new StringBuilder();
@@ -211,7 +363,8 @@ public final class WebLogin {
                 StandardOpenOption.APPEND);
         out.accept("LABNET'S LOGIN WAS NOT SET: user " + strUserNew
                 + ", a new password written to " + fileAbs);
-        return new WebLogin(strUserNew, strPasswordNew, fileAbs);
+        return new WebLogin(strUserNew, strPasswordNew, fileAbs,
+                mapPageOf(props, fileAbs, strPasswordNew));
     }
 
 
@@ -232,10 +385,60 @@ public final class WebLogin {
 
 
     /**
-     * @return the user
+     * @return the user of every page without its own
      */
     public String strUser() {
-        return strUser;
+        return accountMain.strUser();
+    }
+
+
+    /**
+     * @return the first parts of the names of the pages with a user of their own
+     */
+    List<String> lstPage() {
+        return List.copyOf(mapPage.keySet());
+    }
+
+
+    /**
+     * WHOSE A PAGE IS: the user stated for the first part of its name, else
+     * for the participant it belongs to, else `login.user`. A name every
+     * participant's pages share goes by the participant first, so that
+     * `wallet.<domain>` on a participant's own port is not another way into
+     * a wallet that has a user.
+     *
+     * @param strHost the name of the page THAT IS SERVED, not the one asked
+     *        for: a name no page has reaches the first page
+     * @param strRole the participant the page belongs to, or null for none
+     * @return who opens it
+     */
+    Account accountOf(String strHost, String strRole) {
+        if (strHost.equals(strHostAny))
+            return ACCOUNT_ANY;
+        int nDot = strHost.indexOf('.');
+        String strLabel = nDot < 0 ? strHost : strHost.substring(0, nDot);
+        Account accountName = mapPage.get(strLabel);
+        Account accountRole = strRole == null ? null : mapPage.get(strRole);
+        Account accountFirst = SET_LABEL_SHARED.contains(strLabel) ? accountRole : accountName;
+        if (accountFirst != null)
+            return accountFirst;
+        if (accountName != null)
+            return accountName;
+        return accountRole != null ? accountRole : accountMain;
+    }
+
+
+    /**
+     * @return what a start says of the login, in one line
+     */
+    public String strSummary() {
+        StringBuilder bld = new StringBuilder("every page asks for LabNet's login: user ")
+                .append(accountMain.strUser());
+        for (Map.Entry<String, Account> entry : mapPage.entrySet()) {
+            bld.append(", for ").append(entry.getKey()).append(" user ")
+                    .append(entry.getValue().strUser());
+        }
+        return bld.append(", the password in ").append(fileSource).toString();
     }
 
 
@@ -261,6 +464,15 @@ public final class WebLogin {
 
 
     /**
+     * @param strHost the name of the page that every user the file states
+     *        opens, or null for none
+     */
+    void useHostOfAnyUser(String strHost) {
+        strHostAny = strHost;
+    }
+
+
+    /**
      * @return the session the stack's own checks of its pages send
      */
     String strSessionInternal() {
@@ -279,11 +491,14 @@ public final class WebLogin {
 
     /**
      * @param headers a request's headers
-     * @return whether it carries a session this login made
+     * @param account who opens the page it is for - {@link #accountOf}
+     * @return whether it carries a session of that user
      */
-    public boolean isSignedIn(Headers headers) {
+    boolean isSignedIn(Headers headers, Account account) {
         for (String strValue : lstSession(headers)) {
-            if (setSession.contains(strValue))
+            String strUserSession = mapSession.get(strValue);
+            if (strUserSession != null && (account == ACCOUNT_ANY
+                    || account.strUser().equals(strUserSession)))
                 return true;
             if (MessageDigest.isEqual(strValue.getBytes(StandardCharsets.UTF_8),
                     strSessionInternal.getBytes(StandardCharsets.UTF_8)))
@@ -338,16 +553,51 @@ public final class WebLogin {
     /**
      * @param strUserGiven what was typed as the user
      * @param strPasswordGiven what was typed as the password
-     * @return whether both are this login's, compared in constant time
+     * @return whether both are those of a page without a user of its own
      */
     boolean isCredentials(String strUserGiven, String strPasswordGiven) {
+        return isCredentials(accountMain, strUserGiven, strPasswordGiven);
+    }
+
+
+    /**
+     * @param account who opens the page
+     * @param strUserGiven what was typed as the user
+     * @param strPasswordGiven what was typed as the password
+     * @return whose user and password they are, or null when they do not
+     *         open the page
+     */
+    private Account accountGiven(Account account, String strUserGiven,
+            String strPasswordGiven) {
+        if (account != ACCOUNT_ANY)
+            return isCredentials(account, strUserGiven, strPasswordGiven) ? account : null;
+        Account accountFound = isCredentials(accountMain, strUserGiven, strPasswordGiven)
+                ? accountMain : null;
+        // EVERY ONE IS COMPARED, found or not.
+        for (Account accountPage : mapPage.values()) {
+            if (isCredentials(accountPage, strUserGiven, strPasswordGiven)
+                    && accountFound == null)
+                accountFound = accountPage;
+        }
+        return accountFound;
+    }
+
+
+    /**
+     * @param account who opens the page
+     * @param strUserGiven what was typed as the user
+     * @param strPasswordGiven what was typed as the password
+     * @return whether both are that user's, compared in constant time
+     */
+    private static boolean isCredentials(Account account, String strUserGiven,
+            String strPasswordGiven) {
         if (strUserGiven == null || strPasswordGiven == null)
             return false;
         boolean flagUser = MessageDigest.isEqual(strUserGiven.getBytes(StandardCharsets.UTF_8),
-                strUser.getBytes(StandardCharsets.UTF_8));
+                account.strUser().getBytes(StandardCharsets.UTF_8));
         boolean flagPassword = MessageDigest.isEqual(
                 strPasswordGiven.getBytes(StandardCharsets.UTF_8),
-                strPassword.getBytes(StandardCharsets.UTF_8));
+                account.strPassword().getBytes(StandardCharsets.UTF_8));
         // BOTH WERE COMPARED before either is looked at.
         if (!flagUser)
             return false;
@@ -356,13 +606,14 @@ public final class WebLogin {
 
 
     /**
+     * @param account whose it is
      * @return a new session, kept until a restart or {@link #N_SESSION_MAX}
      */
-    String strSessionNew() {
-        if (setSession.size() >= N_SESSION_MAX)
-            setSession.clear();
+    private String strSessionNew(Account account) {
+        if (mapSession.size() >= N_SESSION_MAX)
+            mapSession.clear();
         String strSession = strSecretNew();
-        setSession.add(strSession);
+        mapSession.put(strSession, account.strUser());
         return strSession;
     }
 
@@ -372,24 +623,33 @@ public final class WebLogin {
      *
      * @param exchange a request for {@link #STR_PATH_LOGIN} or
      *        {@link #STR_PATH_LOGOUT}
+     * @param account who opens the page it is for - {@link #accountOf}
      */
-    public void handle(HttpExchange exchange) throws IOException {
+    void handle(HttpExchange exchange, Account account) throws IOException {
         String strPath = exchange.getRequestURI().getPath();
         String strMethod = exchange.getRequestMethod();
         if (STR_PATH_LOGOUT.equals(strPath)) {
             for (String strValue : lstSession(exchange.getRequestHeaders())) {
-                setSession.remove(strValue);
+                // THIS PAGE'S USER ONLY: the domain's cookie of another user
+                // comes along with the host's own.
+                if (account == ACCOUNT_ANY)
+                    mapSession.remove(strValue);
+                else
+                    mapSession.remove(strValue, account.strUser());
             }
-            exchange.getResponseHeaders().add("Set-Cookie", strCookie("", exchange, true));
+            exchange.getResponseHeaders().add("Set-Cookie",
+                    strCookie("", exchange, account, true));
             redirect(exchange, STR_PATH_LOGIN);
             return;
         }
         if ("POST".equals(strMethod)) {
             Map<String, String> mapForm = mapForm(readForm(exchange.getRequestBody()));
             String strNext = strNextSafe(mapForm.get("next"));
-            if (isCredentials(mapForm.get("user"), mapForm.get("password"))) {
-                exchange.getResponseHeaders().add("Set-Cookie",
-                        strCookie(strSessionNew(), exchange, false));
+            Account accountGiven = accountGiven(account, mapForm.get("user"),
+                    mapForm.get("password"));
+            if (accountGiven != null) {
+                exchange.getResponseHeaders().add("Set-Cookie", strCookie(
+                        strSessionNew(accountGiven), exchange, accountGiven, false));
                 redirect(exchange, strNext);
                 return;
             }
@@ -435,17 +695,21 @@ public final class WebLogin {
     /**
      * @param strValue the session, or empty to end it
      * @param exchange the request it answers
+     * @param account whose it is: a page's own user has a cookie of the
+     *        host's own, whatever the domain
      * @param flagExpire whether the cookie is to be deleted
      * @return the `Set-Cookie` value
      */
-    String strCookie(String strValue, HttpExchange exchange, boolean flagExpire) {
+    private String strCookie(String strValue, HttpExchange exchange, Account account,
+            boolean flagExpire) {
         StringBuilder bld = new StringBuilder(STR_COOKIE).append('=').append(strValue)
                 .append("; Path=/; HttpOnly; SameSite=Strict");
         String strDomain = strDomainCookie;
         String strHost = strHostName(exchange.getRequestHeaders().getFirst("Host"));
         // A DOMAIN THE HOST IS NOT UNDER is refused by the browser, which
         // would leave the form answering forever: the host's own then.
-        if (strDomain != null && (strHost.equals(strDomain) || strHost.endsWith("." + strDomain)))
+        if (!account.flagOwn() && strDomain != null
+                && (strHost.equals(strDomain) || strHost.endsWith("." + strDomain)))
             bld.append("; Domain=").append(strDomain);
         if ("https".equalsIgnoreCase(
                 String.valueOf(exchange.getRequestHeaders().getFirst(STR_HEADER_PROTO)).trim()))

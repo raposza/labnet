@@ -67,14 +67,14 @@ class WebLoginTest {
     @Test
     void anInstallsSettingsFileTakesTheLoginAndIsStillReadAsSettings() throws IOException {
         Path file = dirTmp.resolve("labnet.properties");
-        SetupInstall.readOrWrite(file, "pontes.local", strLine -> { });
+        SetupInstall.readOrWrite(file, "demo.local", strLine -> { });
         Files.writeString(file, Files.readString(file) + WebLogin.STR_KEY_USER + "=demo\n");
 
         WebLogin login = WebLogin.ofFile(file, strLine -> { });
 
         assertEquals("demo", login.strUser());
         SetupInstall install = SetupInstall.read(file);
-        assertEquals("pontes.local", install.strDomainWeb());
+        assertEquals("demo.local", install.strDomainWeb());
         assertEquals(file.toAbsolutePath().normalize(), install.file());
     }
 
@@ -127,16 +127,16 @@ class WebLoginTest {
     void theCookieIsTheDomainsWhenTheHostIsUnderItAndTheHostsOwnOtherwise()
             throws IOException {
         WebLogin login = new WebLogin("labnet", "pw", null);
-        login.useDomain("pontes.local");
+        login.useDomain("demo.local");
         LocalNetUi.Site site = new LocalNetUi.Site("entry", 0, null, List.of(
-                new LocalNetUi.Vhost("labnet.pontes.local", null, null, List.of(), false)));
+                new LocalNetUi.Vhost("labnet.demo.local", null, null, List.of(), false)));
         LocalNetWeb web = new LocalNetWeb("127.0.0.1", dirTmp, List.of(site), null, login);
         web.start();
         try {
             int nPort = web.lstPortBound().get(0).intValue();
 
-            String strUnder = strSetCookie(nPort, "labnet.pontes.local:" + nPort);
-            assertTrue(strUnder.contains("; Domain=pontes.local"), strUnder);
+            String strUnder = strSetCookie(nPort, "labnet.demo.local:" + nPort);
+            assertTrue(strUnder.contains("; Domain=demo.local"), strUnder);
             String strOther = strSetCookie(nPort, "127.0.0.1:" + nPort);
             assertTrue(strOther.contains(WebLogin.STR_COOKIE + "="), strOther);
             assertFalse(strOther.contains("Domain="), strOther);

@@ -176,12 +176,12 @@ class PqsSpecTest {
     }
 
 
-    /** raposza/tools#4: the person is told the Sandbox cannot start PQS and the mock runs. */
+    /** The person is told that PQS cannot be started and that the mock runs. */
     @Test
     void aMockWithAReasonSaysSoAndKeepsSayingItThroughTheWithers() {
         PqsSpec spec = new PqsSpec(null, "3.5", null, null, null, null, 0, null,
                 "there is no scribe for Canton 3.5").withPrefix("pqs_x").withToken("t");
-        assertEquals("The Sandbox is not able to start PQS: there is no scribe for Canton 3.5."
+        assertEquals("PQS cannot be started: there is no scribe for Canton 3.5."
                 + " The PQS mock is running instead.", spec.strNotice());
     }
 

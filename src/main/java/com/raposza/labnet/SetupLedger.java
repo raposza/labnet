@@ -28,9 +28,8 @@ import java.util.List;
  * and the audience its HS256 verifier demands. So no gRPC client enters the
  * build - his OK of 2026-12-15, labnet-3.
  *
- * THE CALLS ARE RAPOSZA TECH'S, measured there on 2026-09-22 (`PharmaLedger`,
- * `rights_probe.py`, `user_probe.py`) and the same in the JSON Ledger API
- * reference as updated for 3.8, read 2026-12-16:
+ * THE CALLS were measured on 2026-09-22 and are the same in the JSON Ledger
+ * API reference as updated for 3.8, read 2026-12-16:
  *
  * <pre>
  *   POST /v2/dars?vetAllPackages=true   the archive, application/octet-stream
@@ -42,8 +41,7 @@ import java.util.List;
  *
  * AND FOR THE INIT FILE ({@link SetupInit}), as the JSON Ledger API
  * reference states them, read 2026-12-17 (docs.canton.network,
- * `json-api-reference`), the submission as Tech's `PharmaLedger` measured
- * it on 2026-09-22:
+ * `json-api-reference`), the submission as it was measured on 2026-09-22:
  *
  * <pre>
  *   GET  /v2/parties?pageToken=        {"partyDetails": [{"party", "isLocal"}], "nextPageToken"}
@@ -157,8 +155,8 @@ public final class SetupLedger {
 
 
     /**
-     * A PARTICIPANT THAT LISTENS HAS NOT NECESSARILY JOINED - Tech's
-     * measurement of 2026-09-22: uploads and allocations are refused until
+     * A PARTICIPANT THAT LISTENS HAS NOT NECESSARILY JOINED, measured on
+     * 2026-09-22: uploads and allocations are refused until
      * the synchronizer is connected. The party list is refused by the same
      * condition and changes nothing.
      *
@@ -212,7 +210,7 @@ public final class SetupLedger {
      * Creates a user with a party of its own, unless the user exists.
      *
      * THE PARTY FIRST, then the user with it as primary party and the rights
-     * to act and read as it, in the one call that Tech measured to honour
+     * to act and read as it, in the one call that was measured to honour
      * `rights`. A party left behind by a start that died between the two
      * calls is found again by its hint and used.
      *
@@ -423,7 +421,7 @@ public final class SetupLedger {
 
     /**
      * THE `user` WRAPPER IS REQUIRED and a right's `kind` is an object keyed
-     * by its name - Tech's `user_probe.py` Q2 and `rights_probe.py` R3.
+     * by its name, both measured on 2026-09-22.
      *
      * @param strUser the user's id
      * @param strParty its primary party

@@ -4,6 +4,7 @@ package com.raposza.labnet.win;
 
 import com.raposza.runtime.db.SandboxPostgres;
 import com.raposza.labnet.CantonImage;
+import com.raposza.labnet.LocalNetMemory;
 import com.raposza.labnet.LocalNetProbe;
 import com.raposza.labnet.LocalNetSpec;
 import com.raposza.labnet.LocalNetStager;
@@ -11,6 +12,7 @@ import com.raposza.labnet.LocalNetStatus;
 import com.raposza.labnet.LocalNetToken;
 import com.raposza.labnet.LocalNetUi;
 import com.raposza.labnet.LocalNetWeb;
+import com.raposza.labnet.StopHook;
 import com.raposza.labnet.WebLogin;
 
 import com.raposza.labnet.win.jdbc.WinPgDataSource;
@@ -35,7 +37,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -81,6 +82,9 @@ import java.util.stream.Stream;
  * RAPOSZA_PG_MAX_CONNECTIONS, default the same 1000 the published runner asks
  * for.
  *
+ * <b>THE HEAPS AND THE POOLS ARE LABNET'S DEFAULTS</b>, {@link LocalNetMemory},
+ * for its three participants. A heap limit in JAVA_TOOL_OPTIONS replaces them.
+ *
  * <h2>What a stop actually does here</h2>
  *
  * {@code Process.destroy()} on Windows is TerminateProcess: there is no
@@ -94,6 +98,10 @@ import java.util.stream.Stream;
 public final class WinLocalNetRunner implements AutoCloseable {
 
     private static final String STR_HOST = "127.0.0.1";
+
+    private static final String STR_ENV_TOOL_OPTIONS = "JAVA_TOOL_OPTIONS";
+
+    private static final LocalNetMemory MEMORY = LocalNetMemory.ofDefaults();
 
     private static final String STR_NS_CANTON = "canton";
 
@@ -322,6 +330,7 @@ public final class WinLocalNetRunner implements AutoCloseable {
         System.out.println("shim:   " + (flagShim
                 ? "on, both namespaces" : "OFF - falling back to -jar"));
         System.out.println("tmpdir: " + System.getProperty("java.io.tmpdir"));
+        System.out.println(MEMORY.strSummary(ARR_ROLE.length));
 
         List<String> lstMissing = image.lstMissing();
         if (!lstMissing.isEmpty()) {
@@ -344,6 +353,10 @@ public final class WinLocalNetRunner implements AutoCloseable {
         }
         Files.createDirectories(dirRun);
 
+        // BEFORE THE FIRST PROCESS: Ctrl-C during the start stops what it has
+        // started - StopHook, ticket labnet-25. A return below leaves it in
+        // place, and it finds nothing left to stop.
+        StopHook hook = StopHook.install("winlocalnet-stop", this::close);
         startPostgres();
         Path fileCanton = stageOne(STR_NS_CANTON, image.lstConf());
         Path fileSplice = stageOne(STR_NS_SPLICE, List.of());
@@ -365,7 +378,7 @@ public final class WinLocalNetRunner implements AutoCloseable {
             close();
             return flagProbe ? 0 : 1;
         }
-        park(probe);
+        park(probe, hook);
         return N_RC_PARKED;
     }
 
@@ -376,21 +389,14 @@ public final class WinLocalNetRunner implements AutoCloseable {
      * stopping.
      *
      * @param probe the probe that has already run its checks
+     * @param hook what stops the stack, in place since before the start
      */
-    private void park(LocalNetProbe probe) throws InterruptedException {
-        CountDownLatch latch = new CountDownLatch(1);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println();
-            System.out.println("--- stopping");
-            close();
-            latch.countDown();
-        }, "winlocalnet-stop"));
-
+    private void park(LocalNetProbe probe, StopHook hook) throws InterruptedException {
         printSummary();
         System.out.println();
         probe.printVerdict();
         System.out.println("=== LabNet is UP. Ctrl-C to stop.");
-        latch.await();
+        hook.await();
     }
 
 
@@ -499,9 +505,15 @@ public final class WinLocalNetRunner implements AutoCloseable {
 
         ProcessBuilder bld = new ProcessBuilder(lstCmd);
         bld.environment().putAll(stager.mapEnv(strNamespace));
+        bld.environment().put(STR_ENV_TOOL_OPTIONS, MEMORY.strToolOptions(
+                bld.environment().get(STR_ENV_TOOL_OPTIONS), strNamespace, ARR_ROLE.length));
         bld.redirectErrorStream(true);
         bld.redirectOutput(dirRun.resolve(strNamespace + ".out").toFile());
-        lstProcess.add(bld.start());
+        requireOpen();
+        Process process = bld.start();
+        lstProcess.add(process);
+        if (flagClosed)
+            process.destroy();
         Files.writeString(dirRun.resolve(strNamespace + ".cmd"),
                 String.join(" ", lstCmd) + System.lineSeparator(), StandardCharsets.UTF_8);
         System.out.println("--- launched " + strNamespace + " (" + fileLog + ")");
@@ -515,6 +527,7 @@ public final class WinLocalNetRunner implements AutoCloseable {
     private Map<String, String> mapOverrides(String strNamespace) {
         Map<String, String> mapConf = new LinkedHashMap<>();
         mapConf.put("_storage.config.properties.portNumber", String.valueOf(N_PORT_PG));
+        mapConf.putAll(MEMORY.mapOverride());
         mapConf.putAll(LocalNetSpec.mapDatabases(strNamespace));
         mapConf.putAll(mapStorageShim());
         if (STR_NS_CANTON.equals(strNamespace)) {
@@ -692,12 +705,26 @@ public final class WinLocalNetRunner implements AutoCloseable {
     }
 
 
+    /**
+     * @throws IllegalStateException when this runner has been stopped: a
+     *         start in another thread starts nothing more
+     */
+    private void requireOpen() {
+        if (flagClosed)
+            throw new IllegalStateException("LabNet was stopped while it was starting");
+    }
+
+
     private void startPostgres() {
         String strMax = strProp("RAPOSZA_PG_MAX_CONNECTIONS", "1000");
         System.out.println("--- PostgreSQL");
         postgres = new SandboxPostgres(N_PORT_PG, Duration.ofMinutes(4),
                 dirRun.resolve("pgdata"), Map.of("max_connections", strMax));
+        requireOpen();
         postgres.start();
+        if (flagClosed)
+            postgres.stop();
+        requireOpen();
         System.out.println("  listening on " + postgres.host() + ":" + postgres.port());
         for (String strDb : LocalNetSpec.lstAllDatabases()) {
             postgres.ensureDatabase(strDb);
@@ -847,8 +874,7 @@ public final class WinLocalNetRunner implements AutoCloseable {
                     + " written: " + ex.getMessage());
             return;
         }
-        System.out.println("--- web ui: every page asks for LabNet's login: user "
-                + login.strUser() + ", the password in " + login.fileSource());
+        System.out.println("--- web ui: " + login.strSummary());
         List<LocalNetUi.Site> lstSite = LocalNetUi.lstSite(STR_HOST, mapPortUi(), mapAudience(),
                 mapLogin());
         LocalNetWeb webNew = new LocalNetWeb(STR_HOST, dirWebUis, lstSite,

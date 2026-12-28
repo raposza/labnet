@@ -60,7 +60,7 @@ import java.util.regex.Pattern;
  * @param nHeapMb the JVM heap for scribe, or 0 for the JVM default
  * @param timeoutReady how long the stack waits for PQS to report ingesting
  * @param strWhyMock why the mock runs, when a resolution looked for scribe
- *        and found none - raposza/tools#4; null for a real spec and for a
+ *        and found none; null for a real spec and for a
  *        mock nobody looked for a binary for
  *
  * Author Claude/bentzn
@@ -76,7 +76,7 @@ public record PqsSpec(PqsInstallation installation, String strCantonLine, String
 
     /**
      * Long enough for a real scribe to migrate its schema and seed from an ACS
-     * that is empty or nearly so. A corpus large enough to need more than this
+     * that is empty or nearly so. An ACS large enough to need more than this
      * is a reason to raise it deliberately rather than to wait longer by
      * default.
      */
@@ -172,7 +172,7 @@ public record PqsSpec(PqsInstallation installation, String strCantonLine, String
     /**
      * @param strCantonLine a Canton minor line such as "3.5"
      * @param installations where to look for scribe - a caller with roots of
-     *        its own, as Raposza Tech has, builds them itself
+     *        its own builds them itself
      * @return a real spec when the line has a staged binary, else the mock,
      *         and either way one that knows which generation it faces
      */
@@ -189,7 +189,7 @@ public record PqsSpec(PqsInstallation installation, String strCantonLine, String
 
     /**
      * WHAT THE PERSON IS TOLD when PQS was asked for and only the mock could
-     * run - his instruction, 2026-10-26: that the Sandbox is not able to start
+     * run - his instruction, 2026-10-26: that it is not possible to start
      * PQS, and that it is the mock that runs. A milestone, not the PQS tab: a
      * person who switched PQS on and is not looking at that tab has to learn
      * it from the main log.
@@ -199,7 +199,7 @@ public record PqsSpec(PqsInstallation installation, String strCantonLine, String
     public String strNotice() {
         if (isReal() || strWhyMock == null)
             return null;
-        return "The Sandbox is not able to start PQS: " + strWhyMock
+        return "PQS cannot be started: " + strWhyMock
                 + ". The PQS mock is running instead.";
     }
 

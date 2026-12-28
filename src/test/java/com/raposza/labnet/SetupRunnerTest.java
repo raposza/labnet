@@ -37,14 +37,14 @@ class SetupRunnerTest {
 
 
     private SetupDescription setupExample() throws IOException {
-        Path file = dirTmp.resolve("pontes.labnet.json");
+        Path file = dirTmp.resolve("demo.labnet.json");
         Files.writeString(file, SetupDescriptionTest.STR_EXAMPLE);
         return SetupDescription.read(file);
     }
 
 
     private List<AppSpec> lstSpecExample(SetupDescription setup) throws IOException {
-        Path fileSecrets = dirTmp.resolve("pontes.properties");
+        Path fileSecrets = dirTmp.resolve("demo.properties");
         Files.writeString(fileSecrets, "intermediary/some-secret=s3cr3t\n");
         LocalNetPorts portsNode = LocalNetPorts.ofRoles(setup.lstRole(),
                 LocalNetPorts.N_PORT_FIRST_DEFAULT, LocalNetPorts.N_PORT_UI_FIRST_DEFAULT,
@@ -79,7 +79,7 @@ class SetupRunnerTest {
         assertEquals(LocalNetSpec.STR_DB_PASSWORD, map.get("raposza.unit.pqs.password"));
         // THE APP'S OWN LEDGER USER, named as the app - format 2, section 8.
         assertEquals("intermediary-api", map.get("raposza.unit.ledger.user"));
-        assertEquals("http://127.0.0.1:30261", map.get("raposza.link.pontes-bridge.url"));
+        assertEquals("http://127.0.0.1:30261", map.get("raposza.link.demo-bridge.url"));
         assertEquals("value", map.get("some.app.key"));
         assertEquals(Map.of("SOME_APP_SECRET", "s3cr3t"), spec.mapSecret());
         assertEquals(URI.create("http://127.0.0.1:30263/actuator/health"), spec.uriHealth());
@@ -107,7 +107,7 @@ class SetupRunnerTest {
     @Test
     void withAProviderEachAppServerGetsItsOwnClient() throws IOException {
         SetupDescription setup = setupExample();
-        Path fileSecrets = dirTmp.resolve("pontes.properties");
+        Path fileSecrets = dirTmp.resolve("demo.properties");
         Files.writeString(fileSecrets, "intermediary/some-secret=s3cr3t\n");
         LocalNetPorts portsNode = LocalNetPorts.ofRoles(setup.lstRole(),
                 LocalNetPorts.N_PORT_FIRST_DEFAULT, LocalNetPorts.N_PORT_UI_FIRST_DEFAULT,
@@ -122,8 +122,8 @@ class SetupRunnerTest {
                 specApi.mapProperty().get("raposza.unit.oidc.issuer"));
         assertEquals("intermediary-api", specApi.mapProperty().get("raposza.unit.oidc.client-id"));
         // ONE AUDIENCE FOR THE SETUP, which its participants demand.
-        assertEquals("labnet-pontes", specApi.mapProperty().get("raposza.unit.oidc.audience"));
-        assertEquals("labnet-pontes",
+        assertEquals("labnet-demo", specApi.mapProperty().get("raposza.unit.oidc.audience"));
+        assertEquals("labnet-demo",
                 lstSpec.get(3).mapProperty().get("raposza.unit.oidc.audience"));
         assertEquals(Map.of("SOME_APP_SECRET", "s3cr3t", "RAPOSZA_UNIT_OIDC_CLIENT_SECRET", "one"),
                 specApi.mapSecret());
@@ -138,14 +138,59 @@ class SetupRunnerTest {
 
 
     @Test
+    void anAppServerGetsTheProvidersBrowserAddressAndItsOwnRedirect() throws IOException {
+        SetupDescription setup = setupExample();
+        Path fileSecrets = dirTmp.resolve("demo.properties");
+        Files.writeString(fileSecrets, "intermediary/some-secret=s3cr3t\n");
+        LocalNetPorts portsNode = LocalNetPorts.ofRoles(setup.lstRole(),
+                LocalNetPorts.N_PORT_FIRST_DEFAULT, LocalNetPorts.N_PORT_UI_FIRST_DEFAULT,
+                LocalNetPorts.N_PORT_POSTGRES_DEFAULT);
+
+        List<AppSpec> lstSpec = SetupRunner.lstSpec(setup, portsNode, SetupPorts.of(setup),
+                dirTmp.resolve("run"), fileSecrets, "http://127.0.0.1:30260", Map.of(),
+                strHost -> LocalNetUi.strOrigin("https", strHost, 443));
+
+        Map<String, String> mapApi = lstSpec.get(2).mapProperty();
+        assertEquals("http://127.0.0.1:30260", mapApi.get("raposza.unit.oidc.issuer"));
+        assertEquals("https://oidc.demo.local", mapApi.get("raposza.unit.oidc.browser-url"));
+        assertEquals("https://intermediary.demo.local/api/oidc/callback",
+                mapApi.get("raposza.unit.oidc.redirect-url"));
+        assertEquals("https://intermediary.demo.local/reports/oidc/callback",
+                lstSpec.get(3).mapProperty().get("raposza.unit.oidc.redirect-url"));
+        assertNull(lstSpec.get(0).mapProperty().get("raposza.unit.oidc.browser-url"));
+        // NOTHING IS FORWARDED TO IT: no address.
+        assertNull(SetupRunner.strUrlRedirect(setup.lstUnit().get(0), "other", "demo.local",
+                strHost -> strHost));
+    }
+
+
+    @Test
+    void aFrontNamedAsTheProvidersPageIsRefused() throws IOException {
+        Path file = dirTmp.resolve("o.labnet.json");
+        Files.writeString(file, "{ \"format\": 2, \"name\": \"o\", \"splice\": \"0.11.0\","
+                + " \"web\": { \"domain\": \"o.local\" },"
+                + " \"identity\": { \"provider\": \"raposza-oidc\" },"
+                + " \"units\": [{ \"name\": \"seller\", \"position\": 1, \"scope\": \"test\","
+                + " \"users\": [\"operator\"],"
+                + " \"web\": { \"host\": \"oidc\", \"root\": \"web\" } }] }");
+        SetupDescription setup = SetupDescription.read(file);
+
+        IllegalArgumentException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class, () -> SetupRunner.requireFrontsFree(setup));
+
+        assertTrue(ex.getMessage().contains("identity provider"), ex.getMessage());
+    }
+
+
+    @Test
     void aStandaloneAppGetsNothingOfAUnit() throws IOException {
         AppSpec spec = lstSpecExample(setupExample()).get(0);
 
-        assertEquals("pontes-bridge", spec.strName());
-        assertEquals("pontes-bridge", spec.mapProperty().get("raposza.app.name"));
+        assertEquals("demo-bridge", spec.strName());
+        assertEquals("demo-bridge", spec.mapProperty().get("raposza.app.name"));
         assertEquals("30261", spec.mapProperty().get("server.port"));
         assertEquals("http://127.0.0.1:30262",
-                spec.mapProperty().get("raposza.link.pontes-mock.url"));
+                spec.mapProperty().get("raposza.link.demo-mock.url"));
         for (String strKey : spec.mapProperty().keySet()) {
             assertFalse(strKey.startsWith("raposza.unit."), strKey);
         }
@@ -174,10 +219,33 @@ class SetupRunnerTest {
 
 
     @Test
+    void aFrontNamedAsAParticipantsPageIsRefused() throws IOException {
+        for (String strHost : List.of("seller-wallet", "seller-ans", "sv-wallet")) {
+            Path file = dirTmp.resolve("f.labnet.json");
+            Files.writeString(file, "{ \"format\": 2, \"name\": \"f\", \"splice\": \"0.11.0\","
+                    + " \"web\": { \"domain\": \"f.local\" },"
+                    + " \"identity\": { \"provider\": \"raposza-oidc\" },"
+                    + " \"units\": [{ \"name\": \"seller\", \"position\": 1, \"scope\": \"test\" },"
+                    + " { \"name\": \"buyer\", \"position\": 3, \"scope\": \"test\","
+                    + " \"web\": { \"host\": \"" + strHost + "\", \"root\": \"web\" } }] }");
+            SetupDescription setup = SetupDescription.read(file);
+
+            IllegalArgumentException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                    IllegalArgumentException.class, () -> SetupRunner.requireFrontsFree(setup));
+
+            assertTrue(ex.getMessage().contains(strHost), ex.getMessage());
+            // UNDER .localhost NO PAGE HAS THAT NAME, so the front may.
+            SetupRunner.requireFrontsFree(SetupRunner.setupOn(setup, "localhost"));
+        }
+        SetupRunner.requireFrontsFree(setupExample());
+    }
+
+
+    @Test
     void theAppsStartInTheOrderTheirLinksRequire() throws IOException {
         AppSupervisor supervisor = new AppSupervisor(lstSpecExample(setupExample()));
 
-        assertEquals(List.of("pontes-mock", "pontes-bridge", "intermediary-api",
+        assertEquals(List.of("demo-mock", "demo-bridge", "intermediary-api",
                 "intermediary-reports"), supervisor.lstStartOrder());
     }
 
@@ -194,18 +262,18 @@ class SetupRunnerTest {
         assertEquals(3, lstVhost.size());
 
         LocalNetUi.Vhost vhostUnit = lstVhost.get(0);
-        assertEquals("intermediary.pontes.local", vhostUnit.strHost());
+        assertEquals("intermediary.demo.local", vhostUnit.strHost());
         assertTrue(Path.of(vhostUnit.strApp()).isAbsolute());
         assertEquals(List.of(new LocalNetUi.Route("/api", "http://127.0.0.1:30263"),
                 new LocalNetUi.Route("/reports", "http://127.0.0.1:30264")),
                 vhostUnit.lstRoute());
 
         LocalNetUi.Vhost vhostBridge = lstVhost.get(1);
-        assertEquals("bridge.pontes.local", vhostBridge.strHost());
+        assertEquals("bridge.demo.local", vhostBridge.strHost());
         assertNull(vhostBridge.strApp());
         assertEquals(List.of(new LocalNetUi.Route("/", "http://127.0.0.1:30261")),
                 vhostBridge.lstRoute());
-        assertEquals("pontes.pontes.local", lstVhost.get(2).strHost());
+        assertEquals("demo.demo.local", lstVhost.get(2).strHost());
     }
 
 
@@ -220,7 +288,7 @@ class SetupRunnerTest {
             mapPort.put(strRole, Integer.valueOf(31230));
         }
         List<LocalNetUi.Site> lstSiteSplice = LocalNetUi.lstSite("127.0.0.1", portsNode, mapPort,
-                Map.of(), Map.of(), LocalNetAuth.ofUnsafe(), "pontes.local");
+                Map.of(), Map.of(), LocalNetAuth.ofUnsafe(), "demo.local");
         List<LocalNetUi.Vhost> lstTaken = SetupRunner
                 .lstSiteEntry(setup, SetupPorts.of(setup), true).get(0).lstVhost();
 
@@ -233,20 +301,20 @@ class SetupRunnerTest {
             assertTrue(setHost.add(vhost.strHost()), vhost.strHost());
             if (vhost.strApp() != null)
                 assertTrue(Path.of(vhost.strApp()).isAbsolute(), vhost.strApp());
-            if ("sv.pontes.local".equals(vhost.strHost()))
+            if ("sv.demo.local".equals(vhost.strHost()))
                 strConfigSv = vhost.strConfigJs();
         }
-        assertTrue(setHost.contains("sv.pontes.local"), setHost.toString());
-        assertTrue(setHost.contains("scan.pontes.local"), setHost.toString());
-        assertTrue(setHost.contains("sv.wallet.pontes.local"), setHost.toString());
-        assertTrue(setHost.contains("intermediary.wallet.pontes.local"), setHost.toString());
-        assertTrue(setHost.contains("intermediary.ans.pontes.local"), setHost.toString());
+        assertTrue(setHost.contains("sv.demo.local"), setHost.toString());
+        assertTrue(setHost.contains("scan.demo.local"), setHost.toString());
+        assertTrue(setHost.contains("sv-wallet.demo.local"), setHost.toString());
+        assertTrue(setHost.contains("intermediary-wallet.demo.local"), setHost.toString());
+        assertTrue(setHost.contains("intermediary-ans.demo.local"), setHost.toString());
         // A FRONT'S NAME IS THE FRONT'S, and the control interface's its own.
-        assertFalse(setHost.contains("intermediary.pontes.local"), setHost.toString());
-        assertFalse(setHost.contains("labnet.pontes.local"), setHost.toString());
+        assertFalse(setHost.contains("intermediary.demo.local"), setHost.toString());
+        assertFalse(setHost.contains("labnet.demo.local"), setHost.toString());
         // EACH PAGE IS CONFIGURED FOR THE ENTRY PORT, so it calls back there.
         assertTrue(strConfigSv != null
-                && strConfigSv.contains("http://sv.pontes.local:31230/api/sv"), strConfigSv);
+                && strConfigSv.contains("http://sv.demo.local:31230/api/sv"), strConfigSv);
     }
 
 
@@ -258,7 +326,7 @@ class SetupRunnerTest {
                 .lstSiteEntry(setup, SetupPorts.of(setup), true).get(0).lstVhost();
 
         assertEquals(4, lstVhost.size());
-        assertEquals("labnet.pontes.local", lstVhost.get(3).strHost());
+        assertEquals("labnet.demo.local", lstVhost.get(3).strHost());
         assertEquals(List.of(new LocalNetUi.Route("/", "http://127.0.0.1:31231")),
                 lstVhost.get(3).lstRoute());
     }

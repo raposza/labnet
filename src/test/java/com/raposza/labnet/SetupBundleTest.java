@@ -3,6 +3,7 @@
 package com.raposza.labnet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,7 @@ class SetupBundleTest {
 
     @Test
     void aNameIsWrittenForAShellAndAnythingElseIsRefused() {
-        assertEquals("SETUP='pontes'\n", SetupBundle.strEnvLine("SETUP", "pontes"));
+        assertEquals("SETUP='demo'\n", SetupBundle.strEnvLine("SETUP", "demo"));
         assertEquals("OIDC_JAR='raposza-oidc-server-0.3.0-app.jar'\n",
                 SetupBundle.strEnvLine("OIDC_JAR", "raposza-oidc-server-0.3.0-app.jar"));
         assertEquals("SCRIBE_JAR=''\n", SetupBundle.strEnvLine("SCRIBE_JAR", null));
@@ -85,16 +86,69 @@ class SetupBundleTest {
     @Test
     void theSecretsToSetAreNamedAndNoValueIsWritten() {
         List<String[]> lstRef = new ArrayList<>();
-        lstRef.add(new String[] { "intermediary/pontes-key", "intermediary-app",
-                "pontes.api.key" });
+        lstRef.add(new String[] { "intermediary/demo-key", "intermediary-app",
+                "demo.api.key" });
 
-        String strText = SetupBundle.strSecretsText("pontes", lstRef);
+        String strText = SetupBundle.strSecretsText("demo", lstRef);
 
-        assertTrue(strText.contains("home/labnet/secrets/pontes.properties"), strText);
+        assertTrue(strText.contains("home/labnet/secrets/demo.properties"), strText);
         assertTrue(strText.contains(
-                "intermediary/pontes-key    for intermediary-app, pontes.api.key"), strText);
-        assertTrue(SetupBundle.strSecretsText("pontes", List.of())
+                "intermediary/demo-key    for intermediary-app, demo.api.key"), strText);
+        assertTrue(SetupBundle.strSecretsText("demo", List.of())
                 .contains("asks for no secret"));
+    }
+
+
+    @Test
+    void theInstructionsNameOnlyWhatTheSetupNeeds() {
+        String strPlain = SetupBundle.strInstructionsText("demo", "demo.local", false, true);
+        assertTrue(strPlain.startsWith("# Start demo on this server\n"), strPlain);
+        assertTrue(strPlain.contains("## 1. Say who may open the pages"), strPlain);
+        assertTrue(strPlain.contains("## 2. Start\n\n    bin/start.sh\n"), strPlain);
+        assertTrue(strPlain.contains("## 3. Sign in"), strPlain);
+        assertTrue(strPlain.contains("`http://127.0.0.1:31230`"), strPlain);
+        assertTrue(strPlain.contains("\n    semanage port -a -t http_port_t -p tcp 31230\n"),
+                strPlain);
+        assertTrue(strPlain.contains("`run/setup-demo/`"), strPlain);
+        assertFalse(strPlain.contains("secrets"), strPlain);
+        assertFalse(strPlain.contains("Java 21"), strPlain);
+
+        String strAll = SetupBundle.strInstructionsText("demo", "demo.local", true, false);
+        assertTrue(strAll.contains("## 1. Write the secrets"), strAll);
+        assertTrue(strAll.contains("chmod 600 home/labnet/secrets/demo.properties"), strAll);
+        assertTrue(strAll.contains("## 3. Start\n"), strAll);
+        assertTrue(strAll.contains("Java 21 must be on the PATH"), strAll);
+    }
+
+
+    /** The two lines the instructions give are a settings file a start takes. */
+    @Test
+    void aSettingsFileOfTwoLinesIsTakenAndGetsItsPassword() throws IOException {
+        Path file = dirTmp.resolve("labnet.properties");
+        Files.writeString(file, "web.domain=demo.example\nweb.bind=0.0.0.0\n");
+
+        SetupInstall install = SetupInstall.readOrWrite(file, "demo.local", strLine -> {
+        });
+        WebLogin.ofFile(file, strLine -> {
+        });
+
+        assertEquals("demo.example", install.strDomainWeb());
+        assertEquals("0.0.0.0", install.strBindWeb());
+        String strText = Files.readString(file);
+        assertTrue(strText.startsWith("web.domain=demo.example\nweb.bind=0.0.0.0\n"), strText);
+        assertTrue(strText.contains("\nlogin.password="), strText);
+        assertEquals("demo.example", SetupInstall.read(file).strDomainWeb());
+    }
+
+
+    @Test
+    void anOptionalConfFileThatIsNotThereDoesNotReadAsAnError() {
+        String strLine = SetupBundle.strLineConfMissing(
+                List.of("storage.conf", "parameters.conf"), Path.of("/x/canton-image"));
+
+        assertTrue(strLine.contains("optional"), strLine);
+        assertTrue(strLine.endsWith("storage.conf, parameters.conf"), strLine);
+        assertFalse(strLine.contains("NOT"), strLine);
     }
 
 

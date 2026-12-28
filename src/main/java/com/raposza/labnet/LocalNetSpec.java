@@ -174,7 +174,7 @@ public final class LocalNetSpec {
      * node at one; iteration order is the order they are created in.
      *
      * DERIVED FROM THE PARTICIPANT RATHER THAN LISTED - his instruction of
-     * 2026-11-17, `todo.md` A-95: a topology carries up to twenty-three of
+     * 2026-11-17: a topology carries up to twenty-three of
      * them and a hardcoded list cannot answer for one the bundle never
      * shipped. The spelling of the stock three does not move -
      * `participant_sv`, `participant_app_provider`, `validator_app_user` - and
@@ -236,14 +236,11 @@ public final class LocalNetSpec {
 
     /**
      * WHERE PQS WRITES, on this same cluster - his instruction of 2026-09-22
-     * that the Sandbox's LabNet run a PQS against the app-provider ledger.
+     * that a PQS run against the app-provider ledger.
      *
-     * It is named here so `startPostgres` ensures it with the rest. NOTHING IN
-     * THIS MODULE STARTS SCRIBE and nothing here can: `ScribeProcess` sits in
-     * `raposza-canton`, which is above this one, and the enforcer rule
-     * `s2-runtime-declares-nothing-above-it` is what says so. The owner is
-     * `apps/sandbox`'s `LocalNetPqs`; this database is the one thing the stack
-     * itself has to provide for it.
+     * It is named here so `startPostgres` ensures it with the rest. NOTHING
+     * HERE STARTS SCRIBE: whoever runs the stack does, and this database is
+     * the one thing the stack itself has to provide for it.
      */
     public static final String STR_DB_PQS = "pqs";
 

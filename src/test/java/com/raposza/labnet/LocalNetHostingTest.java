@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -44,11 +45,11 @@ class LocalNetHostingTest {
                 .map(LocalNetUi.Page::strUrl).toList();
         assertEquals(List.of("http://sv." + STR_DOMAIN + ":4000",
                 "http://scan." + STR_DOMAIN + ":4000",
-                "http://sv.wallet." + STR_DOMAIN + ":4000",
-                "http://app-provider.wallet." + STR_DOMAIN + ":3000",
-                "http://app-provider.ans." + STR_DOMAIN + ":3000",
-                "http://app-user.wallet." + STR_DOMAIN + ":2000",
-                "http://app-user.ans." + STR_DOMAIN + ":2000"), lstUrl);
+                "http://sv-wallet." + STR_DOMAIN + ":4000",
+                "http://app-provider-wallet." + STR_DOMAIN + ":3000",
+                "http://app-provider-ans." + STR_DOMAIN + ":3000",
+                "http://app-user-wallet." + STR_DOMAIN + ":2000",
+                "http://app-user-ans." + STR_DOMAIN + ":2000"), lstUrl);
 
         for (LocalNetUi.Site site : lstSite) {
             for (LocalNetUi.Vhost vhost : site.lstVhost()) {
@@ -59,10 +60,41 @@ class LocalNetHostingTest {
             }
         }
         assertTrue(LocalNetUi.lstHostName(List.of("sv", "app-user"), STR_DOMAIN)
-                .contains("app-user.ans." + STR_DOMAIN));
+                .contains("app-user-ans." + STR_DOMAIN));
         // THE DEFAULT IS UNCHANGED.
         assertEquals(LocalNetUi.lstHostName(), LocalNetUi.lstHostName(LocalNetPorts.LST_ROLE,
                 null));
+    }
+
+
+    /**
+     * A certificate for `*.<domain>` covers one label - ticket labnet-26.
+     */
+    @Test
+    void noPageHasMoreThanOneLabelBeforeTheDomain() {
+        List<LocalNetUi.Site> lstSite = LocalNetUi.lstSite("127.0.0.1",
+                LocalNetPorts.ofBundle(), MAP_PORT, Map.of(), Map.of(),
+                LocalNetAuth.ofUnsafe(), STR_DOMAIN);
+        List<String> lstHost = new ArrayList<>(
+                LocalNetUi.lstHostName(LocalNetPorts.LST_ROLE, STR_DOMAIN));
+        for (LocalNetUi.Site site : lstSite) {
+            for (LocalNetUi.Vhost vhost : site.lstVhost()) {
+                lstHost.add(vhost.strHost());
+                // AND WHAT A PAGE CALLS: every address in its config.js.
+                if (vhost.strConfigJs() != null)
+                    assertFalse(vhost.strConfigJs().matches(
+                            "(?s).*http://[^/.:]+\\.[^/.:]+\\." + STR_DOMAIN + ".*"),
+                            vhost.strConfigJs());
+            }
+        }
+        for (String strHost : lstHost) {
+            assertTrue(strHost.endsWith("." + STR_DOMAIN), strHost);
+            String strLabel = strHost.substring(0, strHost.length() - STR_DOMAIN.length() - 1);
+            assertFalse(strLabel.contains("."), strHost);
+        }
+        assertTrue(lstHost.contains("app-user-wallet." + STR_DOMAIN), lstHost.toString());
+        // UNDER .localhost THE NAMES OF 2026-10-04 STAY.
+        assertTrue(LocalNetUi.lstHostName().contains("app-user.wallet.localhost"));
     }
 
 

@@ -27,12 +27,12 @@ class SetupLedgerInitTest {
 
     @Test
     void aCommandIsSubmittedAsItsUserForItsParties() throws IOException {
-        JsonNode nodeCreate = SetupLedger.nodeCreate("#raposza-token-registry:Registry:Registry",
+        JsonNode nodeCreate = SetupLedger.nodeCreate("#demo-registry:Registry:Registry",
                 mapper.readTree("{\"admin\":\"registry::1220aa\"}"));
 
         assertEquals(mapper.readTree("{\"commands\":{\"commandId\":\"c1\",\"userId\":\"registrar\","
                 + "\"actAs\":[\"registry::1220aa\"],\"commands\":[{\"CreateCommand\":{"
-                + "\"templateId\":\"#raposza-token-registry:Registry:Registry\","
+                + "\"templateId\":\"#demo-registry:Registry:Registry\","
                 + "\"createArguments\":{\"admin\":\"registry::1220aa\"}}}]}}"),
                 mapper.readTree(SetupLedger.strBodySubmit("c1", "registrar",
                         List.of("registry::1220aa"), nodeCreate)));

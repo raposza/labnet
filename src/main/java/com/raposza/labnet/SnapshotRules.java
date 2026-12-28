@@ -22,21 +22,15 @@ import java.util.Properties;
  * pane that owned those as well would have needed the form, the service and
  * `stopThen`, which is the lifecycle cluster and a different piece of work.
  *
- * MOVED HERE FROM RAPOSZA TECH, 2026-12-16 - his decisions 7 and 8 of
- * 2026-12-15. `propsOfForm` and `propsOfRun` take Tech's `CantonInstallation`
- * and stay in Tech; what they write is the same keys with
- * {@link #STR_PREFIX_NONE} as the prefix. {@link #strKeyOfSetup} and
- * {@link #propsOfSetup} are new, for a setup.
+ * {@link #strKeyOfSetup} and {@link #propsOfSetup} are for a setup; every
+ * snapshot records {@link #STR_PREFIX_NONE} as the prefix.
  *
  * Author Claude/bentzn
  * Moved 2026-12-16T13:29:17Z
  */
 public final class SnapshotRules {
 
-    /**
-     * The database prefix every snapshot records: none. Tech's
-     * `SandboxStack.STR_DEFAULT_PREFIX`, which is the same empty text.
-     */
+    /** The database prefix every snapshot records: none. */
     public static final String STR_PREFIX_NONE = "";
 
     private SnapshotRules() {
@@ -64,10 +58,9 @@ public final class SnapshotRules {
     /**
      * What a snapshot of the LabNet topology records.
      *
-     * THE FORM HOLDS NO CantonInstallation THERE - the version box lists Splice
-     * bundles as Strings, so `selected()` is always null and the Canton the
-     * three participants run inside has to be passed in. That is A-35 (b): the
-     * founding snapshot recorded an empty Canton version because nobody did.
+     * The Canton the participants run inside is passed in: the Splice bundle's
+     * version does not say it, and a snapshot that records it empty cannot be
+     * compared with a later start.
      *
      * @param strBundle the Splice bundle version; never null
      * @param version the Canton the participants run inside; never null
@@ -198,13 +191,12 @@ public final class SnapshotRules {
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_CANTON, "Canton version");
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_EDITION, "edition");
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_PREFIX, "database prefix");
-        // LABNET'S OWN. Absent on both sides of a Sandbox pair, where it
-        // reads "" and disagrees with nothing.
+        // LABNET'S OWN. Absent on both sides where no Splice wrote the
+        // cluster: it then reads "" and disagrees with nothing.
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_SPLICE, "Splice bundle");
-        // BOTH TOPOLOGIES SINCE D-852. A Sandbox snapshot taken before it
-        // carries no block and is REFUSED - operator decision, 2026-09-25 -
-        // because nothing on disk says which block wrote it, and the one this
-        // was measured on was the pre-D-817 22010.
+        // A SNAPSHOT THAT CARRIES NO PORT BLOCK IS REFUSED - operator
+        // decision, 2026-09-25 - because nothing on disk says which block
+        // wrote it.
         differ(sb, propsWas, propsNow, Snapshots.STR_KEY_PORTS, "port block");
         // A SETUP'S OWN. Absent on both sides of every other pair.
         differ(sb, propsWas, propsNow, STR_KEY_SETUP, "setup");

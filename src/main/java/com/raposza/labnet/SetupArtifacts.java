@@ -25,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -55,7 +56,13 @@ import java.util.zip.ZipInputStream;
  * entry that would leave that directory refuses the setup, and a directory
  * that is there is not unpacked again.
  *
- * THE REPOSITORY'S ADDRESS AND ITS LOGIN are this machine's, in
+ * NO REPOSITORY SET IS MAVEN CENTRAL, {@link #STR_URL_CENTRAL}, without a
+ * login - ticket labnet-12. A repository that is set is the only one asked: a
+ * file it lacks is not looked for on Central, where anyone could publish
+ * under a private name. A `user` without a `url` refuses the setup, so that a
+ * private repository's login is never sent to Central.
+ *
+ * A REPOSITORY'S ADDRESS AND ITS LOGIN are this machine's, in
  * `labnet/maven.properties` of the Raposza home: `url`, `user`, `password`.
  * Neither is in a description file, and the login is in no motherspace. The
  * login is sent as HTTP Basic to that address only: no redirect is followed.
@@ -68,7 +75,8 @@ import java.util.zip.ZipInputStream;
  *
  * Author Claude/bentzn
  * Generated 2026-12-16T07:50:16Z, web.root by coordinate 2026-12-16T12:40:29Z,
- * a login only over https 2026-12-17T06:21:08Z
+ * a login only over https 2026-12-17T06:21:08Z, Maven Central when no
+ * repository is set 2026-12-18T18:22:59Z
  */
 public final class SetupArtifacts {
 
@@ -83,6 +91,9 @@ public final class SetupArtifacts {
     public static final String STR_KEY_USER = "user";
 
     public static final String STR_KEY_PASSWORD = "password";
+
+    /** The repository when none is set: Maven Central, which asks for no login. */
+    public static final String STR_URL_CENTRAL = "https://repo1.maven.org/maven2";
 
     public static final String STR_EXT_DAR = "dar";
 
@@ -106,6 +117,24 @@ public final class SetupArtifacts {
     /** An IPv4 address of this machine's loopback, 127.0.0.0/8. */
     private static final Pattern PAT_LOOPBACK_V4 =
             Pattern.compile("127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+
+    /**
+     * A repository a file is fetched from.
+     *
+     * @param strUrl its address
+     * @param strUser its login's user, empty for a repository without one
+     * @param strPassword its login's password
+     * @param strOrigin why this one is asked, as a failed fetch says it
+     */
+    record Repository(String strUrl, String strUser, String strPassword, String strOrigin) {
+
+        /** The address only: never the login. */
+        @Override
+        public String toString() {
+            return strUrl;
+        }
+    }
+
 
     private SetupArtifacts() {
     }
@@ -356,13 +385,13 @@ public final class SetupArtifacts {
      * @param lstFile the files to have, each below `dirRepo`
      * @param dirRepo where fetched files are kept
      * @param fileSettings the file with `url`, `user` and `password`; read
-     *        only when something has to be fetched
+     *        only when something has to be fetched, and it need not exist
      * @return one line per file
      * @throws IllegalArgumentException when one cannot be fetched
      */
     static List<String> lstFetch(List<Path> lstFile, Path dirRepo, Path fileSettings) {
         List<String> lstOut = new ArrayList<>();
-        Properties props = null;
+        Repository repository = null;
         HttpClient client = null;
         for (Path file : lstFile) {
             String strPath = dirRepo.relativize(file).toString().replace('\\', '/');
@@ -370,17 +399,11 @@ public final class SetupArtifacts {
                 lstOut.add("  kept     " + strPath + "  sha256 " + strSha256(file));
                 continue;
             }
-            if (props == null) {
-                if (!Files.isRegularFile(fileSettings))
-                    throw new IllegalArgumentException(strPath + " has to be fetched and there"
-                            + " is no " + fileSettings + " with " + STR_KEY_URL + ", "
-                            + STR_KEY_USER + " and " + STR_KEY_PASSWORD);
-                props = RaposzaHome.properties(fileSettings);
-                client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                        .connectTimeout(TIMEOUT_CONNECT)
-                        .followRedirects(HttpClient.Redirect.NEVER).build();
+            if (repository == null) {
+                repository = repositoryOf(fileSettings);
+                client = clientNew();
             }
-            fetch(client, props, fileSettings, strPath, file);
+            fetch(client, repository, strPath, file);
             lstOut.add("  fetched  " + strPath + "  sha256 " + strSha256(file));
         }
         return lstOut;
@@ -388,29 +411,91 @@ public final class SetupArtifacts {
 
 
     /**
-     * WRITTEN BESIDE ITS PLACE, THEN MOVED: a fetch that is cut off leaves no
-     * file that the next start would take for a release.
+     * One file of one repository, whatever this machine's settings name.
+     *
+     * @param repository where it is fetched from when it is not kept yet
+     * @param dirRepo where fetched files are kept
+     * @param strPath its path below a repository, with `/`
+     * @param log takes one line: kept already, or fetched, with its sha256
+     * @return the file
+     * @throws IllegalArgumentException when it cannot be fetched
      */
-    private static void fetch(HttpClient client, Properties props, Path fileSettings,
-            String strPath, Path file) {
+    static Path fileFetched(Repository repository, Path dirRepo, String strPath,
+            Consumer<String> log) {
+        Path file = dirRepo.resolve(strPath).normalize();
+        String strVerb = "  kept     ";
+        if (!Files.isRegularFile(file)) {
+            fetch(clientNew(), repository, strPath, file);
+            strVerb = "  fetched  ";
+        }
+        log.accept(strVerb + strPath + "  sha256 " + strSha256(file));
+        return file;
+    }
+
+
+    /**
+     * @param strOrigin why Maven Central is asked, as a failed fetch says it
+     * @return Maven Central, without a login
+     */
+    static Repository repositoryCentral(String strOrigin) {
+        return new Repository(STR_URL_CENTRAL, "", "", strOrigin);
+    }
+
+
+    /**
+     * @param fileSettings the file with `url`, `user` and `password`; it need
+     *        not exist
+     * @return the repository it names, or Maven Central when it names none
+     * @throws IllegalArgumentException for a `user` without a `url`, and for
+     *         one whose `url` a login is not sent to; the message never
+     *         holds the login
+     */
+    static Repository repositoryOf(Path fileSettings) {
+        Properties props = Files.isRegularFile(fileSettings)
+                ? RaposzaHome.properties(fileSettings) : new Properties();
         String strUrl = props.getProperty(STR_KEY_URL, "").trim();
-        if (strUrl.isEmpty())
-            throw new IllegalArgumentException(strPath + " has to be fetched and "
-                    + fileSettings + " has no " + STR_KEY_URL);
-        String strAddress = (strUrl.endsWith("/") ? strUrl : strUrl + "/") + strPath;
         String strUser = props.getProperty(STR_KEY_USER, "").trim();
+        if (strUrl.isEmpty()) {
+            if (!strUser.isEmpty())
+                throw new IllegalArgumentException("a file has to be fetched and "
+                        + fileSettings + " names a " + STR_KEY_USER + " and no " + STR_KEY_URL
+                        + ": a login is not sent to Maven Central; set the " + STR_KEY_URL
+                        + ", or remove the login");
+            return repositoryCentral("no repository is set in " + fileSettings
+                    + ", so Maven Central was asked");
+        }
         // BEFORE ANY REQUEST, and without the address: it may carry a login too.
         if (!strUser.isEmpty() && !isLoginSendable(strUrl))
-            throw new IllegalArgumentException(strPath + " has to be fetched and "
+            throw new IllegalArgumentException("a file has to be fetched and "
                     + fileSettings + " names a " + STR_KEY_USER + " with a " + STR_KEY_URL
                     + " that is not https: a login is only sent over https, or over http to"
                     + " this machine itself");
+        return new Repository(strUrl, strUser, props.getProperty(STR_KEY_PASSWORD, ""),
+                "the address and the login are in " + fileSettings);
+    }
+
+
+    private static HttpClient clientNew() {
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(TIMEOUT_CONNECT)
+                .followRedirects(HttpClient.Redirect.NEVER).build();
+    }
+
+
+    /**
+     * WRITTEN BESIDE ITS PLACE, THEN MOVED: a fetch that is cut off leaves no
+     * file that the next start would take for a release.
+     */
+    private static void fetch(HttpClient client, Repository repository, String strPath,
+            Path file) {
+        String strUrl = repository.strUrl();
+        String strAddress = (strUrl.endsWith("/") ? strUrl : strUrl + "/") + strPath;
         Path filePart = file.resolveSibling(file.getFileName() + ".part");
         try {
             HttpRequest.Builder bld = HttpRequest.newBuilder(URI.create(strAddress))
                     .timeout(TIMEOUT_FETCH).GET();
-            if (!strUser.isEmpty()) {
-                String strPair = strUser + ":" + props.getProperty(STR_KEY_PASSWORD, "");
+            if (!repository.strUser().isEmpty()) {
+                String strPair = repository.strUser() + ":" + repository.strPassword();
                 bld.header("Authorization", "Basic " + Base64.getEncoder()
                         .encodeToString(strPair.getBytes(StandardCharsets.UTF_8)));
             }
@@ -422,8 +507,7 @@ public final class SetupArtifacts {
             if (response.statusCode() != 200) {
                 Files.deleteIfExists(filePart);
                 throw new IllegalArgumentException("GET " + strAddress + " answered "
-                        + response.statusCode() + "; the address and the login are in "
-                        + fileSettings);
+                        + response.statusCode() + "; " + repository.strOrigin());
             }
             Files.move(filePart, file, StandardCopyOption.REPLACE_EXISTING);
         }
@@ -461,6 +545,21 @@ public final class SetupArtifacts {
             return false;
         return "localhost".equalsIgnoreCase(strHost) || "[::1]".equals(strHost)
                 || PAT_LOOPBACK_V4.matcher(strHost).matches();
+    }
+
+
+    /**
+     * @param arrContent what a file holds
+     * @return its sha256, hex
+     */
+    static String strSha256(byte[] arrContent) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(arrContent));
+        }
+        catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("every Java has SHA-256", ex);
+        }
     }
 
 

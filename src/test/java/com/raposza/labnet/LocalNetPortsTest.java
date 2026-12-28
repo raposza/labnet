@@ -149,7 +149,7 @@ class LocalNetPortsTest {
 
     /**
      * THE NUMBERING CARRIES ITS OWN LIST, and every consumer reads it off
-     * there - his instruction of 2026-11-17, `todo.md` A-95. Before it, each
+     * there - his instruction of 2026-11-17. Before it, each
      * of these iterated the stock three and a fourth participant was numbered
      * and then ignored.
      */

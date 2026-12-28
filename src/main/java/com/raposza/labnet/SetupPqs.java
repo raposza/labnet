@@ -15,8 +15,7 @@ import java.util.regex.Pattern;
  * A unit's PQS: what it connects to, where it writes and which binary runs -
  * his decision 1 of 2026-12-15, PQS optional per unit (`units[].pqs`).
  *
- * ONE SCRIBE PER UNIT, on the unit's own participant. Raposza Tech's
- * `LocalNetPqs` ran one for the whole stack, on app-provider; a setup's
+ * ONE SCRIBE PER UNIT, on the unit's own participant: a setup's
  * units replace app-provider and app-user, and each that asks for PQS gets
  * its own.
  *
@@ -27,7 +26,7 @@ import java.util.regex.Pattern;
  *   log        apps/pqs-&lt;unit&gt;/app.log under the run directory
  * </pre>
  *
- * THE BINARY IS RESOLVED FROM THE STOCK CANTON'S LINE, as Tech resolves it:
+ * THE BINARY IS RESOLVED FROM THE STOCK CANTON'S LINE:
  * PQS pairs `major.minor` with Canton and nothing else. The line is read off
  * the jar's name, `canton-open-source-&lt;version&gt;.jar`. Where this machine has
  * no scribe for the line, {@link PqsSpec#resolveForLine} gives the mock,
@@ -35,7 +34,7 @@ import java.util.regex.Pattern;
  *
  * THE CREDENTIAL IS THE BUNDLE'S OWN: an HS256 token for
  * {@link #STR_USER_LEDGER}, the user Canton creates on every participant
- * and the one Tech has scribe speak as. It carries no expiry, as every
+ * and the one scribe speaks as. It carries no expiry, as every
  * token of {@link LocalNetToken}, so nothing has to renew it.
  *
  * AN APP SERVER READS IT with `raposza.unit.pqs.jdbc-url`, `.user` and

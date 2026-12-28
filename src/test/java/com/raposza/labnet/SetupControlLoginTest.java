@@ -49,7 +49,7 @@ class SetupControlLoginTest {
 
         @Override
         public String strName() {
-            return "pontes";
+            return "demo";
         }
 
 
@@ -190,7 +190,7 @@ class SetupControlLoginTest {
         assertEquals("/api/setup", response.headers().firstValue("Location").orElse(""));
         HttpResponse<String> responseSetup = get("/api/setup", "Cookie", strCookie(response));
         assertEquals(200, responseSetup.statusCode());
-        assertTrue(responseSetup.body().contains("\"pontes\""), responseSetup.body());
+        assertTrue(responseSetup.body().contains("\"demo\""), responseSetup.body());
     }
 
 

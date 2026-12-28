@@ -89,7 +89,7 @@ public final class LocalNetStager {
      *        rewrites each role's app-auth.conf
      * @param lstRoleNew the participants this stack runs - the bundle's three
      *        are staged from its own files and every other one is WRITTEN,
-     *        his instruction of 2026-11-17, `todo.md` A-95
+     *        his instruction of 2026-11-17
      */
     public LocalNetStager(Path dirBundle, Path dirRun, LocalNetAuth authNew,
             List<String> lstRoleNew) {
@@ -105,7 +105,7 @@ public final class LocalNetStager {
     /**
      * A PARTICIPANT THE BUNDLE DOES NOT SHIP, written in the shape of the
      * bundle's own app-user files, read at Splice 0.10.2 - his instruction of
-     * 2026-11-17, `todo.md` A-95.
+     * 2026-11-17.
      *
      * NO PORT IS WRITTEN HERE. Every port a participant binds comes from the
      * numbering, as a -C override on this node's own path -
@@ -364,7 +364,7 @@ public final class LocalNetStager {
             }
 
             String strConf = Files.readString(fileConf, StandardCharsets.UTF_8);
-            // FORWARD SLASHES, ALWAYS - `todo.md` W-14, D-601. Inside a HOCON
+            // FORWARD SLASHES, ALWAYS. Inside a HOCON
             // quoted string a backslash starts an escape, so a Windows staging
             // root turns the `\n` of `native-localnet` into a newline and then
             // hits `\U`, which is no escape at all, and the file does not

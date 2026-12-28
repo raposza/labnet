@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * `todo.md` A-34 (d): a runner that has been stopped starts nothing.
+ * A runner that has been stopped starts nothing.
  *
  * The window cancels a start by stopping the runner from another thread while
  * the start thread is still inside it. Before 2026-09-23 the start thread went

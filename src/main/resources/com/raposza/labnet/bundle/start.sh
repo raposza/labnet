@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Author Claude/bentzn
-# Generated 2026-12-16T14:05:55Z, the install's settings file 2026-12-16T14:23:52Z
+# Generated 2026-12-16T14:05:55Z, the install's settings file 2026-12-16T14:23:52Z,
+# a temporary directory of its own 2026-12-24T08:32:55Z, the bundle's own jars
+# 2026-12-24T08:45:10Z, its own Canton 2026-12-24T08:59:47Z
 #
 # Starts the setup of this LabNet server bundle, and stays in the foreground
 # until Ctrl-C or SIGTERM. Everything it reads and writes is in the directory
@@ -50,12 +52,32 @@ SETTINGS="$DIR/run/raposza-settings.properties"
 } > "$SETTINGS"
 export RAPOSZA_CANTON_IMAGE="$DIR/canton-image"
 
+# THE CANTON OF THIS BUNDLE: an older bundle's is still in canton-image/, and
+# without a name LabNet takes the highest there.
 ARGS=("$DIR/setups/$SETUP.labnet.json" "$DIR/run/setup-$SETUP"
-    --install "$DIR/labnet.properties")
+    --install "$DIR/labnet.properties"
+    --canton-jar "$DIR/canton-image/$CANTON_JAR")
 if [ -n "$OIDC_JAR" ]; then
     ARGS+=(--oidc-jar "$DIR/oidc/$OIDC_JAR")
 fi
 
+# POSTGRESQL'S PROGRAMS ARE UNPACKED INTO THE JVM'S TEMPORARY DIRECTORY and run
+# from there. In /tmp a server cleans away what is old, also under a running
+# server, and the library makes its directory writable to every account. So the
+# directory is this install's, and closed to the others.
+mkdir -p "$DIR/run/tmp"
+chmod 700 "$DIR/run/tmp"
+
+# THE JARS OF THIS BUNDLE AND NO OTHER, in the order it states them: those of an
+# older bundle this one was unpacked over are still in lib/.
+CLASSPATH_BUNDLE=""
+while IFS= read -r JAR; do
+    CLASSPATH_BUNDLE="${CLASSPATH_BUNDLE:+$CLASSPATH_BUNDLE:}$DIR/lib/$JAR"
+done < "$DIR/bin/classpath.txt"
+
 cd "$DIR"
-exec java "-Draposza.settings=$SETTINGS" -cp "$DIR/lib/*" \
+# LABNET'S OWN HEAP: it serves the pages and starts the rest. The limits of the
+# rest are memory.* in labnet.properties.
+exec java -Xmx256m "-Djava.io.tmpdir=$DIR/run/tmp" \
+    "-Draposza.settings=$SETTINGS" -cp "$CLASSPATH_BUNDLE" \
     com.raposza.labnet.SetupRunner "${ARGS[@]}" "$@"

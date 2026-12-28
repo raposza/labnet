@@ -33,7 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 class SetupArtifactsTest {
 
     private static final String STR_PATH =
-            "com/raposza/pontes/raposza-token-registry/0.1.0/raposza-token-registry-0.1.0.dar";
+            "com/example/demo/demo-registry/0.1.0/demo-registry-0.1.0.dar";
 
     @TempDir
     Path dirTmp;
@@ -41,7 +41,8 @@ class SetupArtifactsTest {
 
     @Test
     void aCoordinateHasExactlyTwoColonsAndNoSlash() {
-        assertTrue(SetupArtifacts.isCoordinate("com.raposza.pontes:raposza-token-registry:0.1.0"));
+        assertTrue(SetupArtifacts.isCoordinate(
+                "com.example.demo:demo-registry:0.1.0"));
         assertFalse(SetupArtifacts.isCoordinate("dars/settlement.dar"));
         assertFalse(SetupArtifacts.isCoordinate("settlement.dar"));
         assertFalse(SetupArtifacts.isCoordinate("a:b"));
@@ -53,7 +54,7 @@ class SetupArtifactsTest {
     @Test
     void itsFileIsWhereARepositoryKeepsIt() {
         assertEquals(STR_PATH, SetupArtifacts.strPathIn(
-                "com.raposza.pontes:raposza-token-registry:0.1.0", SetupArtifacts.STR_EXT_DAR));
+                "com.example.demo:demo-registry:0.1.0", SetupArtifacts.STR_EXT_DAR));
         assertEquals("com/raposza/x/app/1.2/app-1.2.jar",
                 SetupArtifacts.strPathIn("com.raposza.x:app:1.2", SetupArtifacts.STR_EXT_JAR));
         assertThrows(IllegalArgumentException.class,
@@ -70,13 +71,13 @@ class SetupArtifactsTest {
                 + " \"web\": { \"domain\": \"c.local\" },"
                 + " \"identity\": { \"provider\": \"raposza-oidc\" },"
                 + " \"units\": [{ \"name\": \"seller\", \"position\": 1, \"scope\": \"test\","
-                + " \"dars\": [\"com.raposza.pontes:raposza-token-registry:0.1.0\","
+                + " \"dars\": [\"com.example.demo:demo-registry:0.1.0\","
                 + " \"dars/local.dar\"] }] }");
 
         SetupDescription setup = SetupDescription.read(file);
 
         Path fileKept = SetupArtifacts.fileKept(
-                "com.raposza.pontes:raposza-token-registry:0.1.0", SetupArtifacts.STR_EXT_DAR);
+                "com.example.demo:demo-registry:0.1.0", SetupArtifacts.STR_EXT_DAR);
         assertEquals(List.of(fileKept, dirTmp.toAbsolutePath().normalize().resolve("dars/local.dar")),
                 setup.lstUnit().get(0).lstDar());
         // ONLY THE COORDINATE'S FILE IS ONE TO FETCH.
@@ -156,11 +157,11 @@ class SetupArtifactsTest {
 
     @Test
     void aWebRootByCoordinateIsItsWebZipUnpackedBesideIt() throws IOException {
-        assertEquals("com/raposza/pontes/seller-app/0.1.0/seller-app-0.1.0-web.zip",
-                SetupArtifacts.strPathInWeb("com.raposza.pontes:seller-app:0.1.0"));
+        assertEquals("com/example/demo/seller-app/0.1.0/seller-app-0.1.0-web.zip",
+                SetupArtifacts.strPathInWeb("com.example.demo:seller-app:0.1.0"));
         Path dirRepo = dirTmp.resolve("repository").toAbsolutePath().normalize();
         Path dirVersion = Files.createDirectories(
-                dirRepo.resolve("com/raposza/pontes/seller-app/0.1.0"));
+                dirRepo.resolve("com/example/demo/seller-app/0.1.0"));
         Path dirWeb = dirVersion.resolve("seller-app-0.1.0-web");
         assertEquals(dirVersion.resolve("seller-app-0.1.0-web.zip"),
                 SetupArtifacts.fileZipOf(dirWeb));
@@ -244,13 +245,46 @@ class SetupArtifactsTest {
 
 
     @Test
-    void withoutTheSettingsFileAFetchIsRefused() {
+    void withoutARepositorySetMavenCentralIsAskedWithoutALogin() throws IOException {
+        SetupArtifacts.Repository repository =
+                SetupArtifacts.repositoryOf(dirTmp.resolve("absent.properties"));
+
+        assertEquals("https://repo1.maven.org/maven2", repository.strUrl());
+        assertEquals("", repository.strUser());
+        assertEquals("", repository.strPassword());
+        assertTrue(repository.strOrigin().contains("absent.properties"), repository.strOrigin());
+
+        // A FILE WITHOUT A URL names no repository either.
+        Path fileSettings = dirTmp.resolve("maven.properties");
+        Files.writeString(fileSettings, "url=\nuser=\npassword=\n");
+        assertEquals("https://repo1.maven.org/maven2",
+                SetupArtifacts.repositoryOf(fileSettings).strUrl());
+
+        // ONE THAT IS SET IS THE ONE ASKED, and its login is not printed.
+        Files.writeString(fileSettings,
+                "url=https://repo.example.com/repo\nuser=reader\npassword=s3cr3t\n");
+        repository = SetupArtifacts.repositoryOf(fileSettings);
+        assertEquals("https://repo.example.com/repo", repository.strUrl());
+        assertEquals("reader", repository.strUser());
+        assertEquals("https://repo.example.com/repo", repository.toString());
+    }
+
+
+    @Test
+    void aLoginWithoutAnAddressIsRefusedAndNotSentToMavenCentral() throws IOException {
         Path dirRepo = dirTmp.resolve("repository");
+        Path fileSettings = dirTmp.resolve("maven.properties");
+        Files.writeString(fileSettings, "user=reader\npassword=s3cr3t\n");
+        Path file = dirRepo.resolve(STR_PATH);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> SetupArtifacts.lstFetch(List.of(dirRepo.resolve(STR_PATH)), dirRepo,
-                        dirTmp.resolve("absent.properties")));
+                () -> SetupArtifacts.lstFetch(List.of(file), dirRepo, fileSettings));
 
-        assertTrue(ex.getMessage().contains("absent.properties"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("not sent to Maven Central"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("maven.properties"), ex.getMessage());
+        assertFalse(ex.getMessage().contains("GET "), ex.getMessage());
+        assertFalse(ex.getMessage().contains("s3cr3t"), ex.getMessage());
+        assertFalse(ex.getMessage().contains("reader"), ex.getMessage());
+        assertFalse(Files.exists(file));
     }
 }

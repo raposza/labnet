@@ -50,7 +50,7 @@ class SetupInstallPublicTest {
 
         // THE FILE AS IT IS WRITTEN names both, empty.
         Path file = dirTmp.resolve("written/labnet.properties");
-        SetupInstall install = SetupInstall.readOrWrite(file, "pontes.local", strLine -> { });
+        SetupInstall install = SetupInstall.readOrWrite(file, "demo.local", strLine -> { });
         String strText = Files.readString(file);
         assertTrue(strText.contains(SetupInstall.STR_KEY_SCHEME_PUBLIC + "="), strText);
         assertTrue(strText.contains(SetupInstall.STR_KEY_PORT_PUBLIC + "="), strText);

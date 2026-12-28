@@ -59,7 +59,7 @@ public final class LocalNetProbe {
 
     /**
      * EVERY PARTICIPANT THE STACK RUNS, read off the numbering this probe was
-     * given - his instruction of 2026-11-17, `todo.md` A-95.
+     * given - his instruction of 2026-11-17.
      *
      * @return the participants, in index order, blanks dropped
      */
@@ -117,7 +117,7 @@ public final class LocalNetProbe {
 
 
     /**
-     * THE NUMBERING THE STACK WAS STARTED ON - `todo.md` A-42. Until
+     * THE NUMBERING THE STACK WAS STARTED ON. Until
      * 2026-09-23 every port check here dialled the bundle's own numbering,
      * `LocalNetSpec`, whatever the runner had moved the stack to, so a stack on
      * the 30xxx block was probed on ports nothing listened on.
@@ -245,18 +245,18 @@ public final class LocalNetProbe {
 
 
     /**
-     * THE TWELVE ARE ASSERTED SINCE 2026-09-23 - `todo.md` L-3. The per-role
+     * THE TWELVE ARE ASSERTED SINCE 2026-09-23. The per-role
      * health and JSON ports, the app-sequencer's two and the app-mediator's
      * one were open on three runs and only reported; a closed one is now a
-     * failure like a closed required port. D-201 is why three agreeing runs
-     * were not taken as a property on their own - the assertion is what turns
+     * failure like a closed required port. Three agreeing runs were not
+     * taken as a property on their own - the assertion is what turns
      * a fourth run that disagrees into a finding.
      *
      * THE WEB UI PORTS STAY REPORTED. `--no-ui` leaves them closed by design,
      * and `LocalNetWeb.lstCheck` is what asserts a page.
      */
     private void probePortsObserved() {
-        System.out.println("--- ports asserted since L-3, and the web UI ports reported");
+        System.out.println("--- ports asserted, and the web UI ports reported");
         for (Map.Entry<String, Integer> entry : ports.mapPortObserved().entrySet()) {
             boolean flagOpen = tcp(entry.getValue());
             boolean flagUi = entry.getKey().endsWith(" UI");
@@ -473,7 +473,7 @@ public final class LocalNetProbe {
                 }
                 int cntTable = rs.getInt("tables");
                 // PQS IS OPTIONAL. Its database is created at every start and
-                // stays empty when scribe is not run - the Sandbox's PQS OFF -
+                // stays empty when scribe is not run, PQS off,
                 // so an empty `pqs` is reported, never a failure. Measured at
                 // his console 2026-09-23: `EMPTY pqs` was the probe's only
                 // problem on a healthy stack with PQS off.

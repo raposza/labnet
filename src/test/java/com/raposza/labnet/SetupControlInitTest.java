@@ -41,7 +41,7 @@ class SetupControlInitTest {
 
             @Override
             public String strName() {
-                return "pontes";
+                return "demo";
             }
 
 
@@ -183,13 +183,13 @@ class SetupControlInitTest {
         assertTrue(new ObjectMapper().readTree(send("GET", "/api/setup", null).body())
                 .get("init").isNull());
 
-        HttpResponse<String> response = send("POST", "/api/init?name=pontes%20demo.init.json",
+        HttpResponse<String> response = send("POST", "/api/init?name=first%20demo.init.json",
                 "{\"format\":1}");
 
         assertEquals(202, response.statusCode());
-        assertEquals(List.of("load pontes demo.init.json {\"format\":1}"), lstActed);
+        assertEquals(List.of("load first demo.init.json {\"format\":1}"), lstActed);
         JsonNode nodeSetup = new ObjectMapper().readTree(send("GET", "/api/setup", null).body());
-        assertEquals("pontes demo.init.json loading", nodeSetup.get("init").asText());
+        assertEquals("first demo.init.json loading", nodeSetup.get("init").asText());
         // WHAT DOES NOT FIT IS 400, FROM ANOTHER ORIGIN 403, AND NOTHING MORE IS LOADED.
         assertEquals(400, send("POST", "/api/init", "parties: none").statusCode());
         assertEquals(403, send("POST", "/api/init", "{}", "Origin", "http://evil.example")
@@ -204,7 +204,7 @@ class SetupControlInitTest {
 
         assertEquals(200, response.statusCode());
         assertEquals("{\"format\":1}", response.body());
-        assertEquals("attachment; filename=\"pontes.init.json\"",
+        assertEquals("attachment; filename=\"demo.init.json\"",
                 response.headers().firstValue("Content-Disposition").orElse(""));
         assertEquals(405, send("PUT", "/api/init", "{}").statusCode());
     }

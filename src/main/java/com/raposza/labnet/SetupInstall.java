@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.raposza.labnet;
 
+import com.raposza.runtime.port.PortClass;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -32,8 +34,19 @@ import java.util.function.Consumer;
  *   port.first         the node block's first port; 30010
  *   port.ui.first      the web block's first port; 31000
  *   port.postgres      the embedded PostgreSQL; 32101
+ *   memory.canton      the heap limit in MiB of Canton, of Splice, of each
+ *   memory.splice      unit's PQS and of Raposza OIDC; empty for LabNet's
+ *   memory.pqs         default, 0 for no limit - {@link LocalNetMemory}
+ *   memory.oidc
+ *   db.connections     the database connections in each node's pool; empty
+ *                      for LabNet's default, 0 for the Splice bundle's own
+ *   jvm.processors     the processors those four are told of at the most;
+ *                      empty for LabNet's default, 0 for the machine's
  *   login.user         LabNet's login, {@link WebLogin}: written with a
  *   login.password     new password at the first start that finds none
+ *   login.&lt;host&gt;.user      a page's own user, the page named by the
+ *   login.&lt;host&gt;.password  first part of its host; the password is
+ *                      login.password when it is left out
  * </pre>
  *
  * THE DESCRIPTION FILE SAYS WHAT THE SETUP IS, THIS FILE WHERE IT RUNS. So
@@ -56,7 +69,8 @@ import java.util.function.Consumer;
  *
  * Author Claude/bentzn
  * Generated 2026-12-16T14:23:52Z, the public address and the login
- * 2026-12-17T06:57:52Z
+ * 2026-12-17T06:57:52Z, a user per page 2026-12-22T19:55:25Z, the memory
+ * 2026-12-23T10:31:30Z, the ranges of the ports 2026-12-24T08:33:40Z
  *
  * @param strDomainWeb the domain in place of the description file's, or null
  *        for the file's
@@ -68,10 +82,12 @@ import java.util.function.Consumer;
  * @param nPortPublic the port a browser reaches them on, or 0 for the entry
  *        point's own
  * @param file the settings file, or null when there is none
+ * @param memory the heap limits and the size of a node's pool, or null for
+ *        LabNet's defaults
  */
 public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirst,
         int nPortUiFirst, int nPortPostgres, String strSchemePublic, int nPortPublic,
-        Path file) {
+        Path file, LocalNetMemory memory) {
 
     public static final String STR_KEY_DOMAIN = "web.domain";
 
@@ -87,9 +103,23 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
 
     public static final String STR_KEY_PORT_POSTGRES = "port.postgres";
 
+    public static final String STR_KEY_MEMORY_CANTON = "memory.canton";
+
+    public static final String STR_KEY_MEMORY_SPLICE = "memory.splice";
+
+    public static final String STR_KEY_MEMORY_PQS = "memory.pqs";
+
+    public static final String STR_KEY_MEMORY_OIDC = "memory.oidc";
+
+    public static final String STR_KEY_CONNECTIONS = "db.connections";
+
+    public static final String STR_KEY_PROCESSORS = "jvm.processors";
+
     private static final Set<String> SET_KEY = Set.of(STR_KEY_DOMAIN, STR_KEY_BIND,
             STR_KEY_SCHEME_PUBLIC, STR_KEY_PORT_PUBLIC, STR_KEY_PORT_FIRST,
-            STR_KEY_PORT_UI_FIRST, STR_KEY_PORT_POSTGRES, WebLogin.STR_KEY_USER,
+            STR_KEY_PORT_UI_FIRST, STR_KEY_PORT_POSTGRES, STR_KEY_MEMORY_CANTON,
+            STR_KEY_MEMORY_SPLICE, STR_KEY_MEMORY_PQS, STR_KEY_MEMORY_OIDC,
+            STR_KEY_CONNECTIONS, STR_KEY_PROCESSORS, WebLogin.STR_KEY_USER,
             WebLogin.STR_KEY_PASSWORD);
 
 
@@ -104,6 +134,30 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
         if (nPortPublic < 0 || nPortPublic > 65535)
             throw new IllegalArgumentException(STR_KEY_PORT_PUBLIC + " is a port number, not "
                     + nPortPublic);
+        if (memory == null)
+            memory = LocalNetMemory.ofDefaults();
+    }
+
+
+    /**
+     * An install on LabNet's default heap limits and pools.
+     *
+     * @param strDomainWeb the domain in place of the description file's, or
+     *        null for the file's
+     * @param strBindWeb the address the pages listen on, or null for loopback
+     * @param nPortFirst the node block's first port
+     * @param nPortUiFirst the web block's first port
+     * @param nPortPostgres the embedded PostgreSQL's port
+     * @param strSchemePublic how a browser reaches the pages, http or https
+     * @param nPortPublic the port a browser reaches them on, or 0 for the
+     *        entry point's own
+     * @param file the settings file, or null when there is none
+     */
+    public SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirst,
+            int nPortUiFirst, int nPortPostgres, String strSchemePublic, int nPortPublic,
+            Path file) {
+        this(strDomainWeb, strBindWeb, nPortFirst, nPortUiFirst, nPortPostgres, strSchemePublic,
+                nPortPublic, file, null);
     }
 
 
@@ -143,7 +197,7 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
         return new SetupInstall(
                 strDomain == null || strDomain.isBlank() ? strDomainWeb : strDomain.trim(),
                 strBind == null || strBind.isBlank() ? strBindWeb : strBind.trim(), nPortFirst,
-                nPortUiFirst, nPortPostgres, strSchemePublic, nPortPublic, file);
+                nPortUiFirst, nPortPostgres, strSchemePublic, nPortPublic, file, memory);
     }
 
 
@@ -203,13 +257,18 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
                     + ex.getMessage(), ex);
         }
         for (String strKey : props.stringPropertyNames()) {
-            if (!SET_KEY.contains(strKey))
+            if (!SET_KEY.contains(strKey) && !WebLogin.isKeyPage(strKey))
                 throw new IllegalArgumentException(file + ": " + strKey + " is not a setting;"
                         + " the settings are " + STR_KEY_DOMAIN + ", " + STR_KEY_BIND + ", "
                         + STR_KEY_SCHEME_PUBLIC + ", " + STR_KEY_PORT_PUBLIC + ", "
                         + STR_KEY_PORT_FIRST + ", " + STR_KEY_PORT_UI_FIRST + ", "
-                        + STR_KEY_PORT_POSTGRES + ", " + WebLogin.STR_KEY_USER + " and "
-                        + WebLogin.STR_KEY_PASSWORD);
+                        + STR_KEY_PORT_POSTGRES + ", " + STR_KEY_MEMORY_CANTON + ", "
+                        + STR_KEY_MEMORY_SPLICE + ", " + STR_KEY_MEMORY_PQS + ", "
+                        + STR_KEY_MEMORY_OIDC + ", " + STR_KEY_CONNECTIONS + ", "
+                        + STR_KEY_PROCESSORS + ", "
+                        + WebLogin.STR_KEY_USER + ", "
+                        + WebLogin.STR_KEY_PASSWORD + ", " + WebLogin.strKeyUser("<host>")
+                        + " and " + WebLogin.strKeyPassword("<host>"));
         }
         SetupInstall installDefault = ofDefaults();
         String strScheme = strOf(props, STR_KEY_SCHEME_PUBLIC);
@@ -219,7 +278,13 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
                     nOf(file, props, STR_KEY_PORT_UI_FIRST, installDefault.nPortUiFirst()),
                     nOf(file, props, STR_KEY_PORT_POSTGRES, installDefault.nPortPostgres()),
                     strScheme == null ? null : strScheme.toLowerCase(java.util.Locale.ROOT),
-                    nOf(file, props, STR_KEY_PORT_PUBLIC, 0), file.toAbsolutePath().normalize());
+                    nOf(file, props, STR_KEY_PORT_PUBLIC, 0), file.toAbsolutePath().normalize(),
+                    new LocalNetMemory(nLimitOf(file, props, STR_KEY_MEMORY_CANTON),
+                            nLimitOf(file, props, STR_KEY_MEMORY_SPLICE),
+                            nLimitOf(file, props, STR_KEY_MEMORY_PQS),
+                            nLimitOf(file, props, STR_KEY_MEMORY_OIDC),
+                            nLimitOf(file, props, STR_KEY_CONNECTIONS),
+                            nLimitOf(file, props, STR_KEY_PROCESSORS)));
         }
         catch (IllegalArgumentException ex) {
             if (ex.getMessage() != null && ex.getMessage().startsWith(file.toString()))
@@ -246,6 +311,21 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
             throw new IllegalArgumentException(file + ": " + strKey + " is a port number, not "
                     + strValue, ex);
         }
+    }
+
+
+    /**
+     * @return the limit the file states, or {@link LocalNetMemory#N_AUTO} when
+     *         it states none
+     */
+    private static int nLimitOf(Path file, Properties props, String strKey) {
+        String strValue = strOf(props, strKey);
+        if (strValue == null)
+            return LocalNetMemory.N_AUTO;
+        if (!strValue.matches("[0-9]{1,7}"))
+            throw new IllegalArgumentException(file + ": " + strKey + " is a whole number, empty"
+                    + " for LabNet's default or 0 for no limit, not " + strValue);
+        return Integer.parseInt(strValue);
     }
 
 
@@ -283,20 +363,46 @@ public record SetupInstall(String strDomainWeb, String strBindWeb, int nPortFirs
                 + "# THE PORTS. Two installs that run on one machine at the same time need\n"
                 + "# different values in ALL THREE.\n"
                 + "#\n"
-                + "# The node block's first port, in 30010 to " + LocalNetPorts.N_PORT_FIRST_MAX
-                + ". The participants, the\n"
+                + "# The node block's first port, in " + PortClass.NODE.nLow() + " to "
+                + PortClass.NODE.nFirstMax(SetupPorts.N_OFFSET_APP) + ", one less for each app\n"
+                + "# after the first. The participants, the\n"
                 + "# identity provider (this + " + SetupPorts.N_OFFSET_OIDC
                 + ") and the apps (from this + " + SetupPorts.N_OFFSET_APP + ") are counted\n"
                 + "# from it: keep 300 between two installs, 30010 and 30310.\n"
                 + STR_KEY_PORT_FIRST + "=" + install.nPortFirst() + "\n"
                 + "\n"
-                + "# The web block's first port, in 31000 to " + LocalNetPorts.N_PORT_UI_FIRST_MAX
-                + ". The one entry point a\n"
+                + "# The web block's first port, in " + PortClass.UI.nLow() + " to "
+                + PortClass.UI.nFirstMax(SetupPorts.N_OFFSET_CONTROL) + ". The one entry point a\n"
                 + "# browser opens is this + " + SetupPorts.N_OFFSET_ENTRY
                 + ": keep 300 between two installs, 31000 and 31300.\n"
                 + STR_KEY_PORT_UI_FIRST + "=" + install.nPortUiFirst() + "\n"
                 + "\n"
-                + "# The embedded PostgreSQL, on this machine only.\n"
-                + STR_KEY_PORT_POSTGRES + "=" + install.nPortPostgres() + "\n";
+                + "# The embedded PostgreSQL, on this machine only; in " + PortClass.ADMIN.nLow()
+                + " to " + PortClass.ADMIN.nHigh() + ".\n"
+                + STR_KEY_PORT_POSTGRES + "=" + install.nPortPostgres() + "\n"
+                + "\n"
+                + "# THE MEMORY. The heap limit in MiB of Canton, which runs every\n"
+                + "# participant, of Splice, of each unit's PQS and of Raposza OIDC. Empty:\n"
+                + "# LabNet's default, for Canton and Splice by the number of participants.\n"
+                + "# 0: no limit, the JVM then takes up to a quarter of the machine's memory.\n"
+                + STR_KEY_MEMORY_CANTON + "=\n"
+                + STR_KEY_MEMORY_SPLICE + "=\n"
+                + STR_KEY_MEMORY_PQS + "=\n"
+                + STR_KEY_MEMORY_OIDC + "=\n"
+                + "\n"
+                + "# The database connections in the pool of each Canton and Splice node, each\n"
+                + "# a PostgreSQL process. Empty: LabNet's default. 0: the Splice bundle's own.\n"
+                + STR_KEY_CONNECTIONS + "=\n"
+                + "\n"
+                + "# The processors those four programs are told of at the most: they size\n"
+                + "# their threads and buffers by it. Empty: LabNet's default. 0: the machine's.\n"
+                + STR_KEY_PROCESSORS + "=\n"
+                + "\n"
+                + "# A page's own user: " + WebLogin.strKeyUser("<host>")
+                + ", <host> being the first part of its\n"
+                + "# name, and " + WebLogin.strKeyPassword("<host>")
+                + " when its password is not\n"
+                + "# " + WebLogin.STR_KEY_PASSWORD + ". Every other page takes "
+                + WebLogin.STR_KEY_USER + ".\n";
     }
 }

@@ -31,7 +31,7 @@ import java.util.concurrent.Executors;
  * `plans/labnet-app-platform.md`).
  *
  * THE INTERFACE IS HTTP WITH STABLE NAMES, and the page is one client of it:
- * the Sandbox GUI becomes another later. Everything the page shows came from
+ * another program can be one too. Everything the page shows came from
  * one of these calls.
  *
  * <pre>
@@ -545,7 +545,7 @@ public final class SetupControl {
 
     /**
      * WHAT A BROWSER SAYS ABOUT THE PAGE A REQUEST COMES FROM. A request
-     * with neither header - curl, the Sandbox GUI as a client, a test - is
+     * with neither header - curl, another program, a test - is
      * taken: the check stops a page of another site, it is no login.
      *
      * A PAGE CANNOT SET THE FORWARDED HOST ITSELF: a form sends no header of

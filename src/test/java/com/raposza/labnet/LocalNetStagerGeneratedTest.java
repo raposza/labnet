@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A PARTICIPANT THE BUNDLE DOES NOT SHIP - his instruction of 2026-11-17,
- * `todo.md` A-95. The bundle carries a conf directory for its own three and
+ * A PARTICIPANT THE BUNDLE DOES NOT SHIP - his instruction of 2026-11-17.
+ * The bundle carries a conf directory for its own three and
  * nothing else, so the stager writes the fourth one's files and includes them.
  *
  * The fixture is the SHAPE of the 0.10.2 bundle rather than a copy of it: the
